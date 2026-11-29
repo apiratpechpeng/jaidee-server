@@ -8,6 +8,10 @@ const app = document.getElementById("app");
 function loadResearchChoice() {
   try { return JSON.parse(localStorage.getItem("research_choice") || "null"); } catch (e) { return null; }
 }
+function hasConsent() {
+  // demo = เวอร์ชันทดลองบนเว็บ (ไม่เก็บข้อมูลวิจัย ข้อมูลอยู่ในเบราว์เซอร์เท่านั้น จึงข้ามหน้ายินยอม)
+  return !!(state.research && (state.research.research_consent === true || state.research.demo === true));
+}
 function saveResearchChoice(choice) {
   state.research = choice;
   try { localStorage.setItem("research_choice", JSON.stringify(choice)); } catch (e) { /* ใช้ต่อในหน่วยความจำ */ }
@@ -190,14 +194,20 @@ function bindGlobalEvents() {
 // render dispatcher
 // ---------------------------------------------------------------------
 function render() {
-  if (!state.token && !["login", "register", "consent"].includes(state.view)) {
+  if (!state.token && !["login", "register", "consent", "forgot", "reset"].includes(state.view)) {
     state.view = "login";
   }
-  if (!state.token && !state.research) state.view = "consent"; // v20 ต้องเลือกเรื่องเก็บข้อมูลก่อนเริ่มใช้
+  // v37 ต้องยินยอมก่อนใช้งานเท่านั้น (ยกเว้นหน้าลืมรหัส/ตั้งรหัสใหม่ จากลิงก์ในอีเมล)
+  if (!hasConsent() && !["forgot", "reset"].includes(state.view)) state.view = "consent";
+  // v37 ผู้ดูแลรีเซ็ตรหัสให้ -> ต้องตั้งรหัสใหม่ก่อนใช้ต่อ
+  if (state.token && state.user && state.user.must_change_password && state.view !== "consent") state.view = "changepw";
   const renderers = {
     consent: renderConsent,
     login: renderLogin,
     register: renderRegister,
+    forgot: renderForgot,
+    reset: renderReset,
+    changepw: renderChangePassword,
     dashboard: renderDashboard,
     assessment: renderAssessment,
     result: renderResult,
@@ -224,7 +234,7 @@ function renderConsent() {
           <p>• ข้อมูลที่จัดเก็บ: ข้อความแชทและบันทึกความรู้สึก ระดับอารมณ์ที่เลือก คำตอบของแชทบอท ผลแบบประเมิน 9Q และคะแนนความพึงพอใจ (ระบบจะลบข้อมูลส่วนตัวที่อาจปรากฏในข้อความ เช่น ชื่อ เบอร์โทร อีเมล ไลน์ และชื่อสถานศึกษา ออกโดยอัตโนมัติ)</p>
           <p>• ข้อมูลที่ไม่นำมาใช้ในการวิจัย: ข้อมูลบัญชีจากการสมัครสมาชิก (ชื่อ/ชื่อเล่น วันเกิด เพศ อีเมล และรหัสผ่าน) รวมถึงรหัสบัญชีจริง โดยระบบจะแยกเก็บและใช้รหัสสุ่ม (Anonymous ID) แทนทั้งหมดเพื่อไม่ให้ระบุตัวตนได้</p>
           <p>• ผู้เข้าถึงข้อมูล: เฉพาะคณะผู้พัฒนาโครงงานและอาจารย์ที่ปรึกษา เพื่อใช้ในการวัดผลโครงงานเท่านั้น</p>
-          <p>• สิทธิ์ของผู้ใช้งาน: ท่านสามารถเลือกไม่ยินยอมได้โดยยังใช้งานแอปพลิเคชันได้ตามปกติ และเปลี่ยนแปลงการตั้งค่าได้ภายหลังที่หน้า "ตั้งค่า"</p>
+          <p>• สิทธิ์ของผู้ใช้งาน: การใช้งานแอปนี้ต้องให้ความยินยอมก่อน ท่านถอนความยินยอมได้ทุกเมื่อที่หน้า "ตั้งค่า" เมื่อถอนแล้ว ระบบจะหยุดเก็บข้อมูลทันทีและออกจากระบบ</p>
           <p>• กรณีฉุกเฉิน: หากพบข้อความที่อาจไม่ปลอดภัย ระบบจะแสดงเบอร์สายด่วนฉุกเฉินให้ทันที ทั้งนี้ ไม่มีเจ้าหน้าที่เฝ้าติดตามข้อความแบบเรียลไทม์ หากต้องการความช่วยเหลือเร่งด่วน กรุณาติดต่อสายด่วนสุขภาพจิต <strong>1323</strong> หรือ <strong>1669</strong></p>
         </div>
         <fieldset class="field consent-age">
@@ -242,8 +252,8 @@ function renderConsent() {
         </div>
         <p class="error-text" id="consent-error" hidden></p>
         <button class="btn btn-block" id="consent-yes" type="button" disabled>ยินยอมและเริ่มใช้</button>
-        <!-- v36 ธีม PSYNEST: ปุ่มไม่ยินยอมเป็นลิงก์เล็ก แต่ยังต้องมีเสมอ (ความยินยอมต้องเลือกได้อย่างอิสระตาม PDPA) -->
-        <button class="skip-link consent-decline" id="consent-no" type="button">ใช้งานโดยไม่ให้เก็บข้อมูล</button>
+        <!-- v37 ต้องยินยอมจึงใช้งานได้ (ผู้พัฒนาขอ) แต่บอกทางออกไว้ชัดเจน และถอนได้ที่หน้าตั้งค่า -->
+        <p class="consent-exit">ถ้าไม่ยินยอม ปิดหน้านี้ได้เลย ระบบยังไม่ได้เก็บข้อมูลใดๆ ของคุณ</p>
       </div>
     </div>`;
   const q = (sel) => app.querySelector(sel);
@@ -256,14 +266,12 @@ function renderConsent() {
   ["#age-under18", "#age-18plus", "#guardian_ack", "#research_consent"].forEach((s) => q(s).addEventListener("change", update));
   const done = async (choice) => {
     saveResearchChoice(choice);
-    if (state.token && state.pendingResearchSync) {
-      state.pendingResearchSync = false;
+    if (state.token) {
       await api("PUT", "/research/consent", choice).catch(() => {});
-      navigate("settings");
-    } else navigate(state.token ? "dashboard" : state.research ? "login" : "consent");
+      navigate("dashboard");
+    } else navigate("login");
   };
   q("#consent-yes").addEventListener("click", () => done({ research_consent: true, age_band: ageBand(), guardian_ack: q("#guardian_ack").checked }));
-  q("#consent-no").addEventListener("click", () => done({ research_consent: false, age_band: ageBand(), guardian_ack: false }));
 }
 
 // ---------------------------------------------------------------------
@@ -281,7 +289,8 @@ function renderLogin() {
           <p class="error-text" id="form-error" hidden></p>
           <button class="btn btn-block" type="submit">เข้าสู่ระบบ</button>
         </form>
-        <p class="link-row">ยังไม่มีบัญชี? <a href="#" data-nav="register">สมัครสมาชิก</a></p>
+        <p class="link-row"><a href="#" data-nav="forgot">ลืมรหัสผ่าน?</a></p>
+        <p class="link-row" style="margin-top:0.4rem">ยังไม่มีบัญชี? <a href="#" data-nav="register">สมัครสมาชิก</a></p>
       </div>
     </div>`;
   bindGlobalEvents();
@@ -295,11 +304,111 @@ function renderLogin() {
       const data = await api("POST", "/auth/login", { email: form.get("email"), password: form.get("password") });
       setAuth(data.token, data.user);
       if (state.research) await api("PUT", "/research/consent", state.research).catch(() => {});
-      navigate("dashboard");
+      await afterAuth();
     } catch (err) {
       errorEl.textContent = err.message;
       errorEl.hidden = false;
     }
+  });
+}
+
+// v37 หลังเข้าสู่ระบบ: ถ้ายังไม่เคยทำ 9Q หรือทำครั้งล่าสุดนานกว่า 14 วัน ให้ทำแบบประเมินก่อน
+async function afterAuth() {
+  if (state.user && state.user.must_change_password) return navigate("changepw");
+  const list = await api("GET", "/assessments").catch(() => null);
+  const last = Array.isArray(list) && list.length ? list[0] : null;
+  if (!last || daysSince(last.completed_at) >= REDO_DAYS) navigate("assessment", { welcome: last ? "redo" : "first" });
+  else navigate("dashboard");
+}
+
+function authCard(inner) {
+  app.innerHTML = `<div class="app-shell" style="padding-top:3rem"><div class="card">${inner}</div></div>`;
+  bindGlobalEvents();
+}
+
+function renderForgot() {
+  authCard(`
+    <h1>ลืมรหัสผ่าน</h1>
+    <p class="subtitle">กรอกอีเมลที่ใช้สมัคร เราจะส่งลิงก์ตั้งรหัสใหม่ไปให้</p>
+    <form id="forgot-form">
+      <div class="field"><label for="forgot-email">อีเมล</label><input id="forgot-email" type="email" name="email" required autocomplete="email" /></div>
+      <p class="error-text" id="form-error" hidden></p>
+      <button class="btn btn-block" type="submit">ส่งลิงก์ตั้งรหัสใหม่</button>
+    </form>
+    <div class="notice-box" id="forgot-done" role="status" hidden></div>
+    <p class="subtitle" style="font-size:0.85rem;margin-top:1rem">ไม่ได้รับอีเมล หรือจำอีเมลไม่ได้? ติดต่อผู้พัฒนาโครงงานหรือครูที่ปรึกษา ให้รีเซ็ตรหัสผ่านให้ได้</p>
+    <p class="link-row"><a href="#" data-nav="login">← กลับไปหน้าเข้าสู่ระบบ</a></p>`);
+  app.querySelector("#forgot-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button"), err = app.querySelector("#form-error"), done = app.querySelector("#forgot-done");
+    err.hidden = true; btn.disabled = true; btn.textContent = "กำลังส่ง...";
+    try {
+      const data = await api("POST", "/auth/forgot", { email: new FormData(e.target).get("email") });
+      done.textContent = data.message; done.hidden = false; e.target.hidden = true;
+    } catch (ex) {
+      err.textContent = ex.message; err.hidden = false; btn.disabled = false; btn.textContent = "ส่งลิงก์ตั้งรหัสใหม่";
+    }
+  });
+}
+
+function newPasswordFields() {
+  return `<div class="field"><label for="pw1">รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)</label><input id="pw1" type="password" minlength="8" required autocomplete="new-password" /></div>
+    <div class="field"><label for="pw2">พิมพ์รหัสผ่านใหม่อีกครั้ง</label><input id="pw2" type="password" minlength="8" required autocomplete="new-password" /></div>`;
+}
+function readNewPassword() {
+  const a = app.querySelector("#pw1").value, b = app.querySelector("#pw2").value;
+  if (a.length < 8) throw new Error("รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร");
+  if (a !== b) throw new Error("รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน");
+  return a;
+}
+
+function renderReset() {
+  const token = state.params.token || state.resetToken || "";
+  authCard(`
+    <h1>ตั้งรหัสผ่านใหม่</h1>
+    <p class="subtitle">ตั้งรหัสใหม่ที่จำได้ แล้วใช้เข้าสู่ระบบได้เลย</p>
+    <form id="reset-form">${newPasswordFields()}
+      <p class="error-text" id="form-error" hidden></p>
+      <button class="btn btn-block" type="submit">บันทึกรหัสใหม่</button>
+    </form>
+    <div class="notice-box" id="reset-done" role="status" hidden></div>
+    <p class="link-row"><a href="#" data-nav="login">← ไปหน้าเข้าสู่ระบบ</a> · <a href="#" data-nav="forgot">ขอลิงก์ใหม่</a></p>`);
+  app.querySelector("#reset-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = app.querySelector("#form-error"), done = app.querySelector("#reset-done");
+    err.hidden = true;
+    try {
+      const data = await api("POST", "/auth/reset", { token, password: readNewPassword() });
+      state.resetToken = null;
+      done.textContent = data.message; done.hidden = false; e.target.hidden = true;
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+  });
+}
+
+// v37 เปลี่ยนรหัสผ่าน: บังคับหลังผู้ดูแลรีเซ็ตให้ หรือเลือกเองจากหน้าตั้งค่า
+function renderChangePassword() {
+  const forced = !!(state.user && state.user.must_change_password);
+  const inner = `
+    <h1>${forced ? "ตั้งรหัสผ่านใหม่ก่อนใช้งาน" : "เปลี่ยนรหัสผ่าน"}</h1>
+    <p class="subtitle">${forced ? "ผู้ดูแลรีเซ็ตรหัสให้คุณแล้ว ตั้งรหัสใหม่ที่จำได้ก่อนนะครับ" : "เครื่องอื่นที่เข้าสู่ระบบไว้จะถูกออกจากระบบ"}</p>
+    <form id="pw-form">
+      <div class="field"><label for="pw0">${forced ? "รหัสชั่วคราวที่ได้รับ" : "รหัสผ่านปัจจุบัน"}</label><input id="pw0" type="password" required autocomplete="current-password" /></div>
+      ${newPasswordFields()}
+      <p class="error-text" id="form-error" hidden></p>
+      <button class="btn btn-block" type="submit">บันทึกรหัสใหม่</button>
+    </form>
+    ${forced ? `<p class="link-row"><a href="#" data-action="logout">ออกจากระบบ</a></p>` : `<p class="link-row"><a href="#" data-nav="settings">← กลับไปหน้าตั้งค่า</a></p>`}`;
+  if (forced) authCard(inner); else wrap(`<div class="card">${inner}</div>`);
+  app.querySelector("#pw-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = app.querySelector("#form-error");
+    err.hidden = true;
+    try {
+      const data = await api("POST", "/auth/change-password", { current_password: app.querySelector("#pw0").value, new_password: readNewPassword() });
+      setAuth(data.token, { ...state.user, must_change_password: false });
+      showToast("✅ เปลี่ยนรหัสผ่านแล้ว", 1500);
+      if (forced) await afterAuth(); else navigate("settings");
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
   });
 }
 
@@ -351,7 +460,7 @@ function renderRegister() {
         ...(state.research || {}),
       });
       setAuth(data.token, data.user);
-      navigate("dashboard");
+      await afterAuth();
     } catch (err) {
       errorEl.textContent = err.message;
       errorEl.hidden = false;
@@ -507,6 +616,9 @@ async function renderAssessment() {
   function paint() {
     const answeredCount = Object.keys(answers).length;
     wrap(`
+      ${state.params.welcome ? `<div class="notice-box welcome-9q">${state.params.welcome === "first"
+        ? "👋 ยินดีต้อนรับ ก่อนเริ่มใช้ ลองทำแบบประเมินสั้นๆ 9 ข้อก่อนนะครับ ใช้เวลาประมาณ 2 นาที ทำเสร็จแล้วค่อยไปเลือกที่หน้าหลักว่าจะทำอะไรต่อ"
+        : "👋 ยินดีต้อนรับกลับมา ครั้งล่าสุดที่ทำแบบประเมินผ่านมาเกิน 2 สัปดาห์แล้ว ลองทำอีกครั้งเพื่อดูว่าใจเราเปลี่ยนไปยังไง"}</div>` : ""}
       <h1>แบบประเมินโรคซึมเศร้า 9Q</h1>
       <p class="subtitle">เลือกคำตอบที่ตรงกับความรู้สึกของคุณในช่วง 2 สัปดาห์ที่ผ่านมามากที่สุด ทุกคำตอบเป็นความลับ</p>
       <div class="progress-bar"><div class="progress-fill" style="width:${(answeredCount / questions.length) * 100}%"></div></div>
@@ -566,6 +678,11 @@ async function renderResult() {
       <h2>คะแนนรวม</h2>
       <p style="font-size:2rem;font-weight:700;margin:0 0 0.5rem">${data.total_score}<span style="font-size:1rem;color:var(--ink-soft);font-weight:400"> / 27</span></p>
       <span class="badge ${SEVERITY_BADGE[data.severity_level]}">${escapeHtml(data.severity_label)}</span>
+    </div>
+
+    <div class="card result-next">
+      <p style="margin:0 0 0.7rem">ทำแบบประเมินเสร็จแล้ว 🙏 ไปหน้าหลักเพื่อเลือกว่าจะทำอะไรต่อ เช่น คุยกับแชทบอท เขียนบันทึก หรือฝึกหายใจ</p>
+      <a class="btn btn-block" href="#" data-nav="dashboard">ไปหน้าหลัก เลือกทำอย่างอื่นต่อ</a>
     </div>
 
     ${
@@ -1443,35 +1560,48 @@ async function renderSettings() {
       <p class="subtitle" style="margin-top:0">ตั้งให้แอปเตือนทำแบบประเมิน 9Q และเขียนบันทึกความรู้สึก (เริ่มต้นทุก 2 สัปดาห์) และเพิ่มลงปฏิทินมือถือได้ที่หน้าปฏิทิน</p>
       <a class="btn" href="#" data-nav="calendar">📅 ไปหน้าปฏิทินและการแจ้งเตือน</a>
     </div>
-    ${research ? `
-    <h2>การเก็บข้อมูลเพื่อการวิจัย</h2>
+    <h2>บัญชี</h2>
     <div class="card">
-      <p class="subtitle" style="margin-top:0">${research.research_consent
-        ? "ตอนนี้คุณ<strong>ยินยอม</strong>ให้เก็บข้อความแชทและผลประเมิน (ลบข้อมูลที่ระบุตัวตนออกแล้ว) เพื่อวัดผลโครงงาน"
-        : "ตอนนี้ระบบ<strong>ไม่ได้เก็บ</strong>ข้อมูลการใช้งานของคุณ"}</p>
-      <button class="btn btn-secondary" id="research-toggle" type="button">${research.research_consent ? "หยุดให้เก็บข้อมูล" : "เปลี่ยนเป็นยินยอม"}</button>
-      <p class="subtitle" style="font-size:0.82rem">หยุดให้เก็บแล้ว ข้อมูลใหม่จะไม่ถูกเก็บอีก ถ้าอยากให้ลบข้อมูลที่เก็บไปแล้ว ติดต่อผู้พัฒนาโครงงาน</p>
-    </div>` : ""}
+      <a class="btn btn-secondary" href="#" data-nav="changepw">🔑 เปลี่ยนรหัสผ่าน</a>
+    </div>
+    ${state.research && state.research.demo ? "" : `<h2>ความยินยอมให้เก็บข้อมูล</h2>
+    <div class="card">
+      <p class="subtitle" style="margin-top:0">ตอนนี้คุณ<strong>ยินยอม</strong>ให้เก็บข้อความแชทและผลประเมิน (ลบข้อมูลที่ระบุตัวตนออกแล้ว) เพื่อวัดผลโครงงาน การใช้งานแอปต้องให้ความยินยอมไว้</p>
+      <button class="btn btn-secondary" id="research-withdraw" type="button">ถอนความยินยอม</button>
+      <div id="withdraw-confirm" hidden>
+        <p style="margin:0.8rem 0 0.6rem">ถอนแล้ว ระบบจะหยุดเก็บข้อมูลทันทีและออกจากระบบ ถ้าอยากกลับมาใช้อีก ต้องกดยินยอมใหม่ ยืนยันไหมครับ?</p>
+        <button class="btn" id="withdraw-yes" type="button">ยืนยัน ถอนความยินยอม</button>
+        <button class="btn btn-secondary" id="withdraw-no" type="button">ยกเลิก</button>
+      </div>
+      <p class="subtitle" style="font-size:0.82rem">ถ้าอยากให้ลบข้อมูลที่เก็บไปแล้ว ติดต่อผู้พัฒนาโครงงาน</p>
+    </div>`}
   `);
-  const toggle = app.querySelector("#research-toggle");
-  if (toggle) toggle.addEventListener("click", async () => {
-    if (research.research_consent) {
-      const choice = { research_consent: false, age_band: research.age_band, guardian_ack: false };
-      await api("PUT", "/research/consent", choice);
-      saveResearchChoice(choice);
-      renderSettings();
-    } else {
-      // ขอความยินยอมใหม่ผ่านหน้าเดิม (ต้องเลือกอายุ/ผู้ปกครองอีกครั้ง) แล้วส่งให้เซิร์ฟเวอร์ตอนกลับมา
-      state.research = null;
-      try { localStorage.removeItem("research_choice"); } catch (e) { /* ignore */ }
-      state.pendingResearchSync = true;
-      app.innerHTML = "";
-      renderConsent();
-    }
+  // v37 ถอนความยินยอม = หยุดเก็บข้อมูลทันที + ออกจากระบบ (บัญชียังอยู่ กลับมายินยอมใหม่ได้)
+  const box = app.querySelector("#withdraw-confirm");
+  if (!box) return; // เวอร์ชันทดลอง
+  app.querySelector("#research-withdraw").addEventListener("click", () => { box.hidden = false; app.querySelector("#withdraw-yes").focus(); });
+  app.querySelector("#withdraw-no").addEventListener("click", () => { box.hidden = true; });
+  app.querySelector("#withdraw-yes").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    const choice = { research_consent: false, age_band: research ? research.age_band : null, guardian_ack: false };
+    try { await api("PUT", "/research/consent", choice); }
+    catch (err) { e.target.disabled = false; showToast("ถอนไม่สำเร็จ ลองใหม่อีกครั้ง", 2000); return; }
+    state.research = null;
+    try { localStorage.removeItem("research_choice"); } catch (ex) { /* ignore */ }
+    showToast("ถอนความยินยอมแล้ว ระบบหยุดเก็บข้อมูลและออกจากระบบแล้ว", 2500);
+    logout();
   });
 }
 
 // ---------------------------------------------------------------------
 // เริ่มแอป
 // ---------------------------------------------------------------------
-navigate(state.token ? "dashboard" : "login");
+// v37 เปิดจากลิงก์ตั้งรหัสใหม่ในอีเมล (?reset=...) แล้วลบ token ออกจากแถบที่อยู่ทันที
+(() => {
+  const t = new URLSearchParams(location.search).get("reset");
+  if (t && /^[A-Za-z0-9_-]{20,100}$/.test(t)) {
+    state.resetToken = t;
+    try { history.replaceState(null, "", location.pathname); } catch (e) { /* ignore */ }
+    navigate("reset", { token: t });
+  } else navigate(state.token ? "dashboard" : "login");
+})();

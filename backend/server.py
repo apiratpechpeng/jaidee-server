@@ -25,6 +25,7 @@ from .dialogues import answered_yes_to_check
 from . import research_log
 from . import reminders
 from . import admin
+from . import password_reset
 from .db import get_conn
 from .scoring import SEVERITY_LABEL_TH, score_assessment
 from .security import create_session, get_user_id_from_token, hash_password, now_iso, verify_password
@@ -80,7 +81,8 @@ def _age_band(conn, user_id):
 # =====================================================================
 
 def h_health(conn, user_id, params, body):
-    return {"ok": True, "ai_mode": ai_mode(), "chatbot_build": CHATBOT_BUILD, "hotline": "1323", "research_log": research_log.mode()}
+    return {"ok": True, "ai_mode": ai_mode(), "chatbot_build": CHATBOT_BUILD, "hotline": "1323", "research_log": research_log.mode(),
+            "reset_email": password_reset.email_enabled()}
 
 
 def h_register(conn, user_id, params, body):
@@ -138,7 +140,7 @@ def h_login(conn, user_id, params, body):
         raise ApiError(400, "กรุณากรอกอีเมลและรหัสผ่าน")
 
     user = row(conn.execute(
-        "SELECT user_id, display_name, email, password_hash, is_anonymous FROM users WHERE email = ? AND deleted_at IS NULL",
+        "SELECT user_id, display_name, email, password_hash, is_anonymous, must_change_password FROM users WHERE email = ? AND deleted_at IS NULL",
         (email,),
     ).fetchone())
 
@@ -149,8 +151,38 @@ def h_login(conn, user_id, params, body):
     conn.commit()
     return {
         "token": token,
-        "user": {"user_id": user["user_id"], "display_name": user["display_name"], "email": user["email"], "is_anonymous": bool(user["is_anonymous"])},
+        "user": {"user_id": user["user_id"], "display_name": user["display_name"], "email": user["email"], "is_anonymous": bool(user["is_anonymous"]),
+                 "must_change_password": bool(user["must_change_password"])},
     }
+
+
+# ---------------------------------------------------------------------
+# v37 ลืมรหัสผ่าน / ตั้งรหัสใหม่ / เปลี่ยนรหัส (ดู backend/password_reset.py)
+# ---------------------------------------------------------------------
+def _reset_call(fn, *args):
+    try:
+        return fn(*args)
+    except password_reset.ResetError as err:
+        raise ApiError(err.status, err.message)
+
+
+def h_forgot(conn, user_id, params, body):
+    return password_reset.request_reset(conn, body.get("email"))
+
+
+def h_reset(conn, user_id, params, body):
+    return _reset_call(password_reset.complete_reset, conn, body.get("token") or "", body.get("password") or "")
+
+
+def h_change_password(conn, user_id, params, body):
+    _reset_call(password_reset.change_password, conn, user_id, body.get("current_password") or "", body.get("new_password") or "")
+    token = create_session(conn, user_id)  # เครื่องอื่นถูกออกจากระบบหมด เครื่องนี้ได้ token ใหม่
+    conn.commit()
+    return {"ok": True, "token": token, "message": "เปลี่ยนรหัสผ่านแล้ว"}
+
+
+def h_admin_reset_password(conn, user_id, params, body):
+    return _reset_call(password_reset.admin_reset, conn, body.get("email") or "")
 
 
 # v30 เอาโหมดเข้าใช้งานแบบไม่ระบุตัวตนออก (ผู้พัฒนาขอ) ทุกคนต้องสมัครด้วยอีเมล
@@ -161,7 +193,7 @@ def h_get_me(conn, user_id, params, body):
     user = row(conn.execute(
         """
         SELECT user_id, display_name, email, birth_date, gender, is_anonymous,
-               emergency_contact_name, emergency_contact_phone, created_at, research_consent, age_band
+               emergency_contact_name, emergency_contact_phone, created_at, research_consent, age_band, must_change_password
         FROM users WHERE user_id = ? AND deleted_at IS NULL
         """,
         (user_id,),
@@ -169,6 +201,7 @@ def h_get_me(conn, user_id, params, body):
     if not user:
         raise ApiError(404, "ไม่พบผู้ใช้")
     user["is_anonymous"] = bool(user["is_anonymous"])
+    user["must_change_password"] = bool(user["must_change_password"])
     return user
 
 
@@ -775,6 +808,10 @@ ROUTES = [
     ("PATCH", r"^/api/admin/chat/(?P<id>\d+)$", h_admin_label, "admin", 200),
     ("POST", r"^/api/auth/register$", h_register, False, 201),
     ("POST", r"^/api/auth/login$", h_login, False, 200),
+    ("POST", r"^/api/auth/forgot$", h_forgot, False, 200),
+    ("POST", r"^/api/auth/reset$", h_reset, False, 200),
+    ("POST", r"^/api/auth/change-password$", h_change_password, True, 200),
+    ("POST", r"^/api/admin/reset-password$", h_admin_reset_password, "admin", 200),
     ("GET", r"^/api/users/me$", h_get_me, True, 200),
     ("PATCH", r"^/api/users/me$", h_update_me, True, 200),
     ("GET", r"^/api/research/consent$", h_get_research_consent, True, 200),

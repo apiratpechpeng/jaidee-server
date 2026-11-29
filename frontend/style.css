@@ -342,3 +342,10 @@ textarea { width: 100%; font-family: inherit; font-size: 1rem; padding: 0.7rem; 
 
 /* v36 ปุ่ม "ใช้งานโดยไม่ให้เก็บข้อมูล" เป็นลิงก์เล็กกลางการ์ด (ยังกดได้เสมอ) */
 .consent-decline { display: block; margin: 0.9rem auto 0; font-size: 0.88rem; }
+
+/* v37 หน้ายินยอม (บังคับยินยอม + บอกทางออก) / ลืมรหัสผ่าน / ต้อนรับก่อนทำ 9Q */
+.consent-exit { text-align: center; font-size: 0.85rem; color: var(--ink-soft); margin: 0.9rem 0 0; }
+.notice-box { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px; padding: 0.85rem 1rem; color: var(--ink); font-size: 0.92rem; line-height: 1.6; margin: 0 0 1rem; }
+.welcome-9q { margin-bottom: 1.25rem; }
+.result-next { border: 2px solid var(--accent); }
+#withdraw-confirm .btn { margin: 0 0.4rem 0.4rem 0; }

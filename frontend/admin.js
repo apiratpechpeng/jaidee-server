@@ -47,8 +47,9 @@ function renderLogin(msg) {
     try {
       const d = await api("POST", "/login", { password: root.querySelector("#pw").value });
       A.token = d.token; sessionSet("admin_token", d.token);
-      await loadAll(); renderMain();
-    } catch (err) { renderLogin(err.message); }
+    } catch (err) { renderLogin(err.message); return; }
+    // v37 ถ้าโหลดข้อมูลวิจัยไม่ได้ (เช่น ตั้งค่า Supabase ผิด) ยังใช้เครื่องมือรีเซ็ตรหัสผ่านได้
+    try { await loadAll(); renderMain(); } catch (err) { if (A.token) renderResetOnly(err.message); else renderLogin(err.message); }
   });
 }
 
@@ -79,7 +80,7 @@ function renderMain() {
   const s = A.data.summary;
   const tabs = [["overview", "ภาพรวม"], ["messages", `ข้อความ (${A.data.research_chat.length})`], ["conversations", "บทสนทนา"],
                 ["assessments", `แบบประเมิน (${A.data.research_assessment.length})`], ["ratings", `ความพึงพอใจ (${A.data.research_rating.length})`],
-                ["journal", `บันทึกความรู้สึก (${A.data.research_journal.length})`]];
+                ["journal", `บันทึกความรู้สึก (${A.data.research_journal.length})`], ["password", "🔑 รีเซ็ตรหัสผ่าน"]];
   root.innerHTML = `
     <div class="admin-shell">
       <div class="admin-top">
@@ -103,7 +104,47 @@ function renderMain() {
 }
 function renderTab() {
   const el = root.querySelector("#tab");
-  ({ overview: tabOverview, messages: tabMessages, conversations: tabConversations, assessments: tabAssessments, ratings: tabRatings, journal: tabJournal })[A.tab](el);
+  ({ overview: tabOverview, messages: tabMessages, conversations: tabConversations, assessments: tabAssessments, ratings: tabRatings, journal: tabJournal, password: tabPassword })[A.tab](el);
+}
+
+// ---------------------------------------------------------------- v37 รีเซ็ตรหัสผ่านให้ผู้ใช้
+function tabPassword(el) {
+  el.innerHTML = `
+    <div class="card" style="max-width:560px">
+      <h2>รีเซ็ตรหัสผ่านให้ผู้ใช้ที่ลืมรหัส</h2>
+      <p class="muted" style="margin-top:0">ใส่อีเมลที่ผู้ใช้ใช้สมัคร ระบบจะสร้างรหัสชั่วคราวให้ 1 ชุด ส่งให้ผู้ใช้ตัวต่อตัว (ไม่โพสต์ในกลุ่ม) ผู้ใช้จะต้องตั้งรหัสใหม่ทันทีที่เข้าสู่ระบบ และเครื่องที่ล็อกอินค้างไว้จะถูกออกจากระบบ</p>
+      <form id="rp-form">
+        <div class="field"><label for="rp-email">อีเมลของผู้ใช้</label><input id="rp-email" type="email" required autocomplete="off" /></div>
+        <p class="error-text" id="rp-err" hidden></p>
+        <button class="btn" type="submit">สร้างรหัสชั่วคราว</button>
+      </form>
+      <div id="rp-out" hidden style="margin-top:1rem"></div>
+    </div>`;
+  el.querySelector("#rp-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = el.querySelector("#rp-err"), out = el.querySelector("#rp-out"), btn = e.target.querySelector("button");
+    err.hidden = true; out.hidden = true; btn.disabled = true;
+    try {
+      const d = await api("POST", "/reset-password", { email: el.querySelector("#rp-email").value });
+      out.innerHTML = `<p style="margin:0 0 0.4rem">รหัสชั่วคราว (แสดงครั้งเดียว):</p>
+        <p style="font-size:1.4rem;font-weight:700;letter-spacing:0.08em;margin:0 0 0.5rem;font-family:ui-monospace,monospace;user-select:all"></p>
+        <p class="muted" style="margin:0"></p>`;
+      out.children[1].textContent = d.temp_password; out.children[2].textContent = d.message;
+      out.hidden = false; e.target.reset();
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+    finally { btn.disabled = false; }
+  });
+}
+function renderResetOnly(msg) {
+  root.innerHTML = `
+    <div class="admin-shell">
+      <div class="admin-top"><h1>ผู้ดูแล PSYNEST</h1><button class="small-btn ghost" id="logout" type="button">ออกจากระบบ</button></div>
+      <div class="notice"></div>
+      <div id="tab"></div>
+    </div>`;
+  root.querySelector(".notice").textContent = "โหลดข้อมูลวิจัยไม่สำเร็จ (" + msg + ") ตรวจการตั้งค่า Supabase ใน Render ระหว่างนี้ยังรีเซ็ตรหัสผ่านให้ผู้ใช้ได้";
+  root.querySelector("#logout").addEventListener("click", logout);
+  tabPassword(root.querySelector("#tab"));
 }
 
 // ---------------------------------------------------------------- overview
@@ -253,5 +294,5 @@ function tabJournal(el) {
 // ---------------------------------------------------------------- start
 (async () => {
   if (!A.token) return renderLogin();
-  try { await loadAll(); renderMain(); } catch (err) { renderLogin(err.message); }
+  try { await loadAll(); renderMain(); } catch (err) { if (A.token) renderResetOnly(err.message); else renderLogin(err.message); }
 })();

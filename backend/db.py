@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS users (
     deleted_at TEXT
 );
 
+-- v37 ลิงก์ตั้งรหัสผ่านใหม่ (เก็บแค่ hash ของ token, ใช้ได้ครั้งเดียว)
+CREATE TABLE IF NOT EXISTS password_resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
@@ -246,6 +255,9 @@ def _migrate_existing_db(conn) -> None:
     for col, ddl in (("research_consent", "INTEGER NOT NULL DEFAULT 0"), ("age_band", "TEXT"), ("guardian_ack", "INTEGER NOT NULL DEFAULT 0")):
         if col not in existing_columns:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+    # v37 ผู้ดูแลรีเซ็ตรหัสให้ -> ผู้ใช้ต้องตั้งรหัสใหม่ตอนเข้าสู่ระบบ
+    if "must_change_password" not in existing_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
     # v14: ข้อมูล guardrail ใน log
     log_cols = {row["name"] for row in conn.execute("PRAGMA table_info(chat_analytics_logs)").fetchall()}
     for col in ("crisis_source", "crisis_context", "age_group", "guardrail_reasons_json"):
