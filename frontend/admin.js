@@ -33,7 +33,7 @@ function renderLogin(msg) {
   root.innerHTML = `
     <div class="app-shell" style="padding-top:3rem;max-width:440px">
       <div class="card">
-        <h1>ผู้ดูแลใจดี</h1>
+        <h1>ผู้ดูแล PSYNEST</h1>
         <p class="subtitle">หน้านี้แสดงข้อความของผู้ใช้ที่ยินยอมให้เก็บข้อมูล ใช้เฉพาะผู้พัฒนาโครงงานและครูที่ปรึกษา</p>
         <form id="login">
           <div class="field"><label for="pw">รหัสผู้ดูแล</label><input type="password" id="pw" autocomplete="current-password" required /></div>
@@ -83,7 +83,7 @@ function renderMain() {
   root.innerHTML = `
     <div class="admin-shell">
       <div class="admin-top">
-        <h1>ผู้ดูแลใจดี <span class="storage-chip ${s.storage === "supabase" ? "" : "local"}">${s.storage === "supabase" ? "Supabase" : "ไฟล์ในเซิร์ฟเวอร์ (ทดสอบ)"}</span></h1>
+        <h1>ผู้ดูแล PSYNEST <span class="storage-chip ${s.storage === "supabase" ? "" : "local"}">${s.storage === "supabase" ? "Supabase" : "ไฟล์ในเซิร์ฟเวอร์ (ทดสอบ)"}</span></h1>
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">
           <label class="muted">ฉันคือ <select id="rater"><option value="1">ผู้ตรวจ 1</option><option value="2">ผู้ตรวจ 2</option></select></label>
           <button class="small-btn ghost" id="refresh" type="button">โหลดใหม่</button>

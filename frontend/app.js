@@ -73,6 +73,7 @@ async function api(method, path, body) {
 }
 
 function navigate(view, params = {}) {
+  if (typeof stopExerciseTimer === "function") stopExerciseTimer(); // v31 ออกจากแบบฝึก -> หยุดตัวจับเวลา
   state.view = view;
   state.params = params;
   render();
@@ -133,6 +134,7 @@ function actionCardsHtml(cards) {
         return `<details class="action-card action-selfcare">
             <summary>🌬️ ${escapeHtml(c.title)}</summary>
             <p>หายใจเข้าทางจมูกช้าๆ นับ 1-2-3-4 กลั้นไว้นับ 1-2 แล้วค่อยๆ ผ่อนออกทางปาก นับ 1-2-3-4-5-6 ทำสัก 5 รอบ สังเกตว่าไหล่และมือค่อยๆ คลายลง</p>
+            <a href="#" data-nav="exercises">ฝึกแบบมีวงกลมช่วยจับจังหวะ ›</a>
           </details>`;
       }
       return "";
@@ -149,7 +151,7 @@ function navbarHtml() {
     : "";
   return `
     <header class="navbar">
-      <a href="#" data-nav="dashboard" class="brand">🌿 ใจดี</a>
+      <a href="#" data-nav="dashboard" class="brand">🌿 PSYNEST</a>
       ${anonymousBadge}
       <nav>
         ${item("dashboard", "หน้าหลัก")}
@@ -157,6 +159,8 @@ function navbarHtml() {
         ${item("history", "ประวัติ")}
         ${item("chat", "แชทบอท")}
         ${item("journal", "บันทึก")}
+        ${item("calendar", "ปฏิทิน")}
+        ${item("exercises", "ฝึกใจ")}
         ${item("settings", "ตั้งค่า")}
         <button data-action="tour" title="ดูวิธีใช้แอปอีกครั้ง">❔ คู่มือ</button>
         <button data-action="logout">ออกจากระบบ</button>
@@ -200,6 +204,8 @@ function render() {
     history: renderHistory,
     chat: renderChat,
     journal: renderJournal,
+    calendar: renderCalendar,
+    exercises: renderExercises,
     settings: renderSettings,
   };
   (renderers[state.view] || renderLogin)();
@@ -212,14 +218,14 @@ function renderConsent() {
   app.innerHTML = `
     <div class="app-shell" style="padding-top:2rem">
       <div class="card">
-        <h1>ก่อนเริ่มใช้ใจดี</h1>
-        <p class="subtitle">ใจดีเป็นต้นแบบในโครงงานวิทยาศาสตร์ ยังไม่ใช่บริการช่วยเหลือจริง เราอยากขออนุญาตเก็บข้อมูลการใช้งานไว้วัดผลว่าแชทบอทตอบได้ดีแค่ไหน</p>
+        <h1>ข้อตกลงการเก็บข้อมูลก่อนเริ่มใช้งาน "PSYNEST"</h1>
+        <p class="subtitle">แอปพลิเคชัน "PSYNEST" เป็นระบบต้นแบบเพื่อการวิจัยในโครงงานวิทยาศาสตร์ มิใช่บริการช่วยเหลือทางการแพทย์จริง ทางคณะผู้จัดทำขออนุญาตเก็บข้อมูลการใช้งานเพื่อประเมินประสิทธิภาพของแชทบอท โดยมีรายละเอียดดังนี้</p>
         <div class="consent-box">
-          <p><strong>สิ่งที่เก็บ</strong> ข้อความที่คุณพิมพ์ในแชทและในสมุดบันทึกความรู้สึก (ระบบลบเบอร์โทร อีเมล ไลน์ ชื่อ และชื่อโรงเรียนออกให้ก่อน) อารมณ์ที่เลือกในบันทึก คำตอบของแชทบอท ผลแบบประเมิน 9Q และคะแนนความพึงพอใจ</p>
-          <p><strong>สิ่งที่ไม่เก็บ</strong> ชื่อ อีเมล วันเกิด และรหัสบัญชีจริงของคุณ ระบบใช้รหัสสุ่มแทน</p>
-          <p><strong>ใครเห็น</strong> เฉพาะผู้พัฒนาโครงงานและครูที่ปรึกษา ใช้เพื่อวัดผลโครงงานเท่านั้น</p>
-          <p><strong>เลือกได้เสมอ</strong> ไม่ยินยอมก็ใช้แอปได้ทุกอย่าง และเปลี่ยนใจได้ภายหลังที่หน้าตั้งค่า</p>
-          <p>ถ้าพิมพ์ข้อความที่แสดงว่าอาจไม่ปลอดภัย แอปจะแสดงเบอร์สายด่วนให้ แต่ไม่มีใครเฝ้าอ่านข้อความแบบทันที ถ้าต้องการความช่วยเหลือตอนนี้ โทร <strong>1323</strong> หรือ <strong>1669</strong></p>
+          <p>• ข้อมูลที่จัดเก็บ: ข้อความแชทและบันทึกความรู้สึก ระดับอารมณ์ที่เลือก คำตอบของแชทบอท ผลแบบประเมิน 9Q และคะแนนความพึงพอใจ (ระบบจะลบข้อมูลส่วนตัวที่อาจปรากฏในข้อความ เช่น ชื่อ เบอร์โทร อีเมล ไลน์ และชื่อสถานศึกษา ออกโดยอัตโนมัติ)</p>
+          <p>• ข้อมูลที่ไม่นำมาใช้ในการวิจัย: ข้อมูลบัญชีจากการสมัครสมาชิก (ชื่อ/ชื่อเล่น วันเกิด เพศ อีเมล และรหัสผ่าน) รวมถึงรหัสบัญชีจริง โดยระบบจะแยกเก็บและใช้รหัสสุ่ม (Anonymous ID) แทนทั้งหมดเพื่อไม่ให้ระบุตัวตนได้</p>
+          <p>• ผู้เข้าถึงข้อมูล: เฉพาะคณะผู้พัฒนาโครงงานและอาจารย์ที่ปรึกษา เพื่อใช้ในการวัดผลโครงงานเท่านั้น</p>
+          <p>• สิทธิ์ของผู้ใช้งาน: ท่านสามารถเลือกไม่ยินยอมได้โดยยังใช้งานแอปพลิเคชันได้ตามปกติ และเปลี่ยนแปลงการตั้งค่าได้ภายหลังที่หน้า "ตั้งค่า"</p>
+          <p>• กรณีฉุกเฉิน: หากพบข้อความที่อาจไม่ปลอดภัย ระบบจะแสดงเบอร์สายด่วนฉุกเฉินให้ทันที ทั้งนี้ ไม่มีเจ้าหน้าที่เฝ้าติดตามข้อความแบบเรียลไทม์ หากต้องการความช่วยเหลือเร่งด่วน กรุณาติดต่อสายด่วนสุขภาพจิต <strong>1323</strong> หรือ <strong>1669</strong></p>
         </div>
         <fieldset class="field consent-age">
           <legend>อายุของคุณ</legend>
@@ -236,7 +242,8 @@ function renderConsent() {
         </div>
         <p class="error-text" id="consent-error" hidden></p>
         <button class="btn btn-block" id="consent-yes" type="button" disabled>ยินยอมและเริ่มใช้</button>
-        <button class="btn btn-secondary btn-block" id="consent-no" type="button" style="margin-top:0.6rem">ใช้งานโดยไม่ให้เก็บข้อมูล</button>
+        <!-- v36 ธีม PSYNEST: ปุ่มไม่ยินยอมเป็นลิงก์เล็ก แต่ยังต้องมีเสมอ (ความยินยอมต้องเลือกได้อย่างอิสระตาม PDPA) -->
+        <button class="skip-link consent-decline" id="consent-no" type="button">ใช้งานโดยไม่ให้เก็บข้อมูล</button>
       </div>
     </div>`;
   const q = (sel) => app.querySelector(sel);
@@ -356,7 +363,7 @@ function renderRegister() {
 // Dashboard
 // ---------------------------------------------------------------------
 // v30 หน้าหลักบอก "ทำอะไรต่อดี" ตามสถานะของผู้ใช้ (เรียงตามความสำคัญ แสดงไม่เกิน 2 ข้อ)
-const REDO_DAYS = 7; // แนะนำให้ทำ 9Q ซ้ำทุกกี่วัน
+const REDO_DAYS = 14; // v31 แนะนำให้ทำ 9Q ซ้ำทุกกี่วัน (ใช้ค่าจากปฏิทินแจ้งเตือนถ้าตั้งไว้)
 
 function daysSince(iso) {
   return Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
@@ -367,25 +374,25 @@ function isToday(iso) {
   return d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate();
 }
 
-function nextSteps(latest, journal) {
+function nextSteps(latest, journal, redoDays = REDO_DAYS) {
   const steps = [];
   // ถ้าผลล่าสุดเสี่ยง หน้าหลักมีแถบโทร 1323 สีแดงอยู่ด้านบนแล้ว จึงไม่ซ้ำในกล่องนี้
   if (!latest) {
     steps.push({ icon: "📋", title: "เริ่มจากทำแบบประเมิน 9Q", text: "ใช้เวลาประมาณ 2 นาที 9 ข้อ จะได้รู้ว่าตอนนี้ใจเราเป็นยังไง", nav: "assessment", cta: "เริ่มทำแบบประเมิน" });
-  } else if (daysSince(latest.completed_at) >= REDO_DAYS) {
+  } else if (daysSince(latest.completed_at) >= redoDays) {
     steps.push({ icon: "🔁", title: "ถึงเวลาทำแบบประเมินอีกครั้ง", text: `ครั้งล่าสุดทำไปเมื่อ ${daysSince(latest.completed_at)} วันก่อน ทำซ้ำเพื่อดูว่าใจเราเปลี่ยนไปยังไง`, nav: "assessment", cta: "ทำแบบประเมินอีกครั้ง" });
   }
   if (!journal.some((j) => isToday(j.created_at))) {
     steps.push({ icon: "📝", title: "วันนี้รู้สึกยังไงบ้าง?", text: "เลือกอารมณ์ของวันนี้ แล้วเขียนสั้นๆ สักบรรทัดก็ได้ ไม่มีใครตอบกลับ เป็นพื้นที่ของคุณเอง", nav: "journal", cta: "เขียนบันทึก" });
   }
-  steps.push({ icon: "💬", title: "อยากระบายหรือขอคำแนะนำ", text: "คุยกับแชทบอทได้ทุกเรื่อง ไม่ต้องเรียบเรียงให้สวย", nav: "chat", cta: "คุยกับแชทบอท" });
-  return steps.slice(0, 2);
+  steps.push({ icon: "💬", title: "อยากระบายหรือขอคำแนะนำ", text: "ต้องการหาพื้นที่ระบายไหม", nav: "chat", cta: "คุยกับแชทบอท" });
+  return steps;
 }
 
 function nextStepsHtml(steps) {
   return `<div class="card next-steps">
       <h2>วันนี้ทำอะไรต่อดี</h2>
-      ${steps.map((st, i) => `
+      ${steps.slice(0, 2).map((st, i) => `
         <div class="next-step ${i === 0 ? "primary" : ""}">
           <span class="ns-icon" aria-hidden="true">${st.icon}</span>
           <div class="ns-body"><strong>${escapeHtml(st.title)}</strong><p>${escapeHtml(st.text)}</p></div>
@@ -398,24 +405,38 @@ function nextStepsHtml(steps) {
 async function renderDashboard() {
   wrap(`<p class="subtitle">กำลังโหลด...</p>`);
   try {
-    const [me, history, notifications, journal] = await Promise.all([
+    const [me, history, notifications, journal, rem] = await Promise.all([
       api("GET", "/users/me"),
       api("GET", "/assessments"),
       api("GET", "/notifications"),
       api("GET", "/journal").catch(() => []),
+      api("GET", "/reminders").catch(() => null),
     ]);
     const latest = history[0] || null;
+    // v31 แจ้งเตือนจากปฏิทินที่ยังไม่ได้ทำ (เรื่องละรายการล่าสุด)
     const unread = notifications.filter((n) => n.status !== "read");
+    const seen = new Set();
+    const alerts = unread.filter((n) => (seen.has(n.type) ? false : seen.add(n.type)));
+    const assessSched = rem && rem.schedules.find((s) => s.kind === "assessment");
+    const redoDays = assessSched && assessSched.enabled ? assessSched.interval_days : REDO_DAYS;
 
     wrap(`
-      <h1>สวัสดีค่ะ ${escapeHtml(me.display_name)} 👋</h1>
+      <h1>สวัสดีครับ ${escapeHtml(me.display_name)} 👋</h1>
       <p class="subtitle">มาดูแลสุขภาพใจของคุณไปด้วยกันวันนี้</p>
 
       ${latest && latest.self_harm_risk_flag ? hotlineBannerHtml("ผลการประเมินล่าสุดของคุณบ่งชี้ว่าอาจต้องการความช่วยเหลือ") : ""}
 
-      ${unread.length > 0 ? `<div class="notice">🔔 คุณมีการแจ้งเตือนที่ยังไม่ได้อ่าน ${unread.length} รายการ — ${escapeHtml(unread[0].title)}</div>` : ""}
+      ${alerts.map((n) => {
+        const go = n.type === "assessment_reminder" ? "assessment" : n.type === "journal_reminder" ? "journal" : null;
+        return `<div class="notice reminder-notice">
+          <span>🔔 <strong>${escapeHtml(n.title)}</strong>${n.body ? `<br><small>${escapeHtml(n.body)}</small>` : ""}</span>
+          <span class="notice-actions">${go ? `<a class="btn" href="#" data-go="${go}" data-nid="${n.notification_id}">ทำเลย</a>` : ""}
+            <button class="skip-link" type="button" data-nid="${n.notification_id}" data-dismiss>ปิด</button></span></div>`;
+      }).join("")}
 
-      ${nextStepsHtml(nextSteps(latest, journal))}
+      ${nextStepsHtml(nextSteps(latest, journal, redoDays)
+        // มีกล่องแจ้งเตือนเรื่องนั้นอยู่ด้านบนแล้ว ไม่ต้องแนะนำซ้ำ (ถ้าไม่เหลืออะไรจะเหลือข้อแชทบอท)
+        .filter((st) => !alerts.some((n) => n.type === `${st.nav}_reminder`)))}
 
       <div class="card">
         <h2>ผลการประเมินล่าสุด</h2>
@@ -434,9 +455,22 @@ async function renderDashboard() {
         <a class="btn btn-secondary" href="#" data-nav="assessment">📋 ทำแบบประเมิน 9Q</a>
         <a class="btn btn-secondary" href="#" data-nav="chat">💬 คุยกับแชทบอท</a>
         <a class="btn btn-secondary" href="#" data-nav="journal">📝 บันทึกความรู้สึก</a>
-        <a class="btn btn-secondary" href="#" data-nav="settings">⏰ ตั้งค่าแจ้งเตือนรายสัปดาห์</a>
+        <a class="btn btn-secondary" href="#" data-nav="exercises">🧘 ฝึกดูแลใจ</a>
+        <a class="btn btn-secondary" href="#" data-nav="calendar">📅 ปฏิทินและการแจ้งเตือน</a>
       </div>
     `);
+    const markRead = (id) => api("PATCH", `/notifications/${id}/read`).catch(() => {});
+    app.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", async (e) => {
+      e.preventDefault();
+      // อ่านทุกรายการเรื่องเดียวกันที่ค้างอยู่
+      await Promise.all(unread.filter((n) => n.type === `${a.dataset.go}_reminder`).map((n) => markRead(n.notification_id)));
+      navigate(a.dataset.go);
+    }));
+    app.querySelectorAll("[data-dismiss]").forEach((b) => b.addEventListener("click", async () => {
+      const type = alerts.find((n) => n.notification_id === b.dataset.nid).type;
+      await Promise.all(unread.filter((n) => n.type === type).map((n) => markRead(n.notification_id)));
+      b.closest(".reminder-notice").remove();
+    }));
     maybeStartTour();
   } catch (err) {
     wrap(`<p class="error-text">${escapeHtml(err.message)}</p>`);
@@ -720,31 +754,61 @@ async function renderChat() {
   let satisfactionResolved = false; // ตอบ (หรือกดข้าม) แล้ว ไม่ต้องโชว์การ์ดอีก
   let satisfactionSubmitting = false;
 
-  function paint() {
-    const userMessageCount = messages.filter((m) => m.sender === "user").length;
-    const showSatisfaction = satisfactionPrompted && !satisfactionResolved;
+  // v35 ช่องพิมพ์พร้อมพิมพ์ตลอด: วาดทั้งหน้าครั้งเดียว หลังจากนั้นอัปเดตเฉพาะส่วนที่เปลี่ยน (กล่องข้อความ/แบนเนอร์/การ์ดคะแนน)
+  // ไม่สร้างช่องพิมพ์ใหม่ -> เคอร์เซอร์ ข้อความที่พิมพ์ค้างไว้ และคีย์บอร์ดมือถือไม่หาย
+  // คอม: โฟกัสตั้งแต่เข้าหน้า / มือถือ: ไม่โฟกัสตอนเข้าหน้า (คีย์บอร์ดจะบังครึ่งจอ) แต่หลังผู้ใช้แตะแล้วจะค้างไว้ตลอด
+  const isDesktop = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  let built = false;
 
+  function focusInput() {
+    const input = app.querySelector("#chat-input");
+    if (!input) return;
+    try { input.focus({ preventScroll: true }); } catch { input.focus(); }
+  }
+
+  function bubblesHtml() {
+    return messages
+      .map((m) => `<div class="msg ${m.sender === "user" ? "user" : "ai"}">${escapeHtml(m.content)}</div>${actionCardsHtml(m.action_cards)}`)
+      .join("") + (sending ? `<div class="msg ai">กำลังพิมพ์...</div>` : "");
+  }
+
+  function build() {
     wrap(`
       <h1>แชทบอทรับฟัง</h1>
-      <p class="subtitle">พื้นที่ปลอดภัยสำหรับระบายความรู้สึก บทสนทนานี้เป็นความลับ</p>
-      ${showHotline ? hotlineBannerHtml() : ""}
+      <p class="subtitle">พื้นที่ปลอดภัยสำหรับระบายความรู้สึก</p>
+      <div id="hotline-slot"></div>
       <div class="card">
-        <div class="chat-window" id="chat-window">
-          ${messages
-            .map((m) => `<div class="msg ${m.sender === "user" ? "user" : "ai"}">${escapeHtml(m.content)}</div>${actionCardsHtml(m.action_cards)}`)
-            .join("")}
-          ${sending ? `<div class="msg ai">กำลังพิมพ์...</div>` : ""}
-        </div>
+        <div class="chat-window" id="chat-window"></div>
         <p class="error-text" id="form-error" hidden></p>
         <form class="chat-input-row" id="chat-form">
-          <input id="chat-input" placeholder="พิมพ์ข้อความของคุณที่นี่..." autocomplete="off" />
-          <button class="btn" type="submit" ${sending ? "disabled" : ""}>ส่ง</button>
+          <input id="chat-input" placeholder="พิมพ์ข้อความของคุณที่นี่..." autocomplete="off" enterkeyhint="send" />
+          <button class="btn" type="submit" id="chat-send">ส่ง</button>
         </form>
       </div>
-      ${showSatisfaction ? satisfactionCardHtml() : ""}
+      <div id="satisfaction-slot"></div>
     `);
+    built = true;
+    const sendBtn = app.querySelector("#chat-send");
+    // กดปุ่มส่งแล้วโฟกัสไม่หลุดจากช่องพิมพ์ (คีย์บอร์ดมือถือไม่หุบ)
+    sendBtn.addEventListener("mousedown", (e) => e.preventDefault());
+    app.querySelector("#chat-form").addEventListener("submit", onSubmit);
+    if (isDesktop) focusInput();
+  }
+
+  function paint() {
+    if (!built) build();
+    const showSatisfaction = satisfactionPrompted && !satisfactionResolved;
+    const hotlineSlot = app.querySelector("#hotline-slot");
+    if (hotlineSlot) hotlineSlot.innerHTML = showHotline ? hotlineBannerHtml() : "";
     const chatWindow = app.querySelector("#chat-window");
-    if (chatWindow) chatWindow.scrollTop = chatWindow.scrollHeight;
+    if (chatWindow) {
+      chatWindow.innerHTML = bubblesHtml();
+      chatWindow.scrollTop = chatWindow.scrollHeight;
+    }
+    const slot = app.querySelector("#satisfaction-slot");
+    if (slot) slot.innerHTML = showSatisfaction ? satisfactionCardHtml() : "";
+    const sendBtn = app.querySelector("#chat-send");
+    if (sendBtn) sendBtn.disabled = sending;
 
     if (showSatisfaction) {
       const card = app.querySelector("#satisfaction-card");
@@ -763,6 +827,7 @@ async function renderChat() {
             satisfactionSubmitting = false;
             satisfactionResolved = true;
             paint();
+            if (isDesktop) focusInput();
           }
         })
       );
@@ -771,54 +836,62 @@ async function renderChat() {
       if (skipBtn) skipBtn.addEventListener("click", () => {
         satisfactionResolved = true;
         paint();
+        if (isDesktop) focusInput();
       });
     }
+    // คอมพิวเตอร์: โฟกัสหลังวาดใหม่ทุกครั้ง (มือถือไม่ต้อง เพราะช่องพิมพ์ไม่ถูกสร้างใหม่ โฟกัสค้างอยู่เอง)
+    if (isDesktop) focusInput();
+  }
 
-    app.querySelector("#chat-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const input = app.querySelector("#chat-input");
-      const text = input.value.trim();
-      if (!text || sending) return;
+  async function onSubmit(e) {
+    e.preventDefault();
+    const input = app.querySelector("#chat-input");
+    const text = input.value.trim();
+    if (!text || sending) return;
 
-      messages.push({ message_id: `local-${Date.now()}`, sender: "user", content: text });
-      sending = true;
-      paint();
+    input.value = "";
+    focusInput(); // ภายใน gesture ของผู้ใช้ -> คีย์บอร์ดมือถือค้างอยู่
+    const errorEl0 = app.querySelector("#form-error");
+    if (errorEl0) errorEl0.hidden = true;
 
-      try {
-        const t0 = performance.now();
-        const data = await api("POST", `/chat/conversations/${conversation.conversation_id}/messages`, { content: text });
-        console.log(`[jaidee] เซิร์ฟเวอร์ตอบใน ${Math.round(performance.now() - t0)} ms`);
-        showHotline = data.show_hotline_banner;
-        // คำตอบอาจมีหลายกล่อง: ทยอยโผล่ทีละกล่อง (หน่วงสั้นๆ) ให้เหมือนคนพิมพ์ส่งทีละข้อความ
-        const aiMessages = data.ai_messages || [data.ai_message];
-        // ปุ่ม action cards แสดงใต้กล่องสุดท้ายของคำตอบรอบนี้
-        const cards = (data.user_response && data.user_response.action_cards) || [];
-        if (cards.length > 0) aiMessages[aiMessages.length - 1] = { ...aiMessages[aiMessages.length - 1], action_cards: cards };
-        // v17: กล่องแรกโผล่ทันที กล่องถัดไปหน่วงสั้นลง (500 ms) และแสดง "กำลังพิมพ์..." ระหว่างรอ ไม่ให้ดูเหมือนค้าง
-        for (let i = 0; i < aiMessages.length; i++) {
-          messages.push(aiMessages[i]);
-          sending = i < aiMessages.length - 1; // ยังมีกล่องต่อไป -> โชว์กำลังพิมพ์
-          paint();
-          if (i < aiMessages.length - 1) {
-            await new Promise((resolve) => setTimeout(resolve, BUBBLE_DELAY_MS));
-          }
-        }
+    messages.push({ message_id: `local-${Date.now()}`, sender: "user", content: text });
+    sending = true;
+    paint();
 
-        const sentCount = messages.filter((m) => m.sender === "user").length;
-        if (sentCount >= SATISFACTION_TRIGGER_COUNT && !satisfactionPrompted) {
-          satisfactionPrompted = true;
-        }
-      } catch (err) {
-        const errorEl = app.querySelector("#form-error");
-        if (errorEl) {
-          errorEl.textContent = err.message;
-          errorEl.hidden = false;
-        }
-      } finally {
-        sending = false;
+    try {
+      const t0 = performance.now();
+      const data = await api("POST", `/chat/conversations/${conversation.conversation_id}/messages`, { content: text });
+      console.log(`[jaidee] เซิร์ฟเวอร์ตอบใน ${Math.round(performance.now() - t0)} ms`);
+      showHotline = data.show_hotline_banner;
+      // คำตอบอาจมีหลายกล่อง: ทยอยโผล่ทีละกล่อง (หน่วงสั้นๆ) ให้เหมือนคนพิมพ์ส่งทีละข้อความ
+      const aiMessages = data.ai_messages || [data.ai_message];
+      // ปุ่ม action cards แสดงใต้กล่องสุดท้ายของคำตอบรอบนี้
+      const cards = (data.user_response && data.user_response.action_cards) || [];
+      if (cards.length > 0) aiMessages[aiMessages.length - 1] = { ...aiMessages[aiMessages.length - 1], action_cards: cards };
+      // v17: กล่องแรกโผล่ทันที กล่องถัดไปหน่วงสั้นลง (500 ms) และแสดง "กำลังพิมพ์..." ระหว่างรอ ไม่ให้ดูเหมือนค้าง
+      for (let i = 0; i < aiMessages.length; i++) {
+        messages.push(aiMessages[i]);
+        sending = i < aiMessages.length - 1; // ยังมีกล่องต่อไป -> โชว์กำลังพิมพ์
         paint();
+        if (i < aiMessages.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, BUBBLE_DELAY_MS));
+        }
       }
-    });
+
+      const sentCount = messages.filter((m) => m.sender === "user").length;
+      if (sentCount >= SATISFACTION_TRIGGER_COUNT && !satisfactionPrompted) {
+        satisfactionPrompted = true;
+      }
+    } catch (err) {
+      const errorEl = app.querySelector("#form-error");
+      if (errorEl) {
+        errorEl.textContent = err.message;
+        errorEl.hidden = false;
+      }
+    } finally {
+      sending = false;
+      paint();
+    }
   }
 
   paint();
@@ -842,7 +915,7 @@ async function renderJournal() {
   let entries = await api("GET", "/journal");
   let mood = null;
   let alert = null; // {cards} หลังบันทึกข้อความที่มีความเสี่ยง
-  const draft = { text: "" };
+  const draft = { text: (state.params && state.params.draft) || "" }; // v31 มาจากแบบฝึก "3 เรื่องดีๆ"
 
   function paint() {
     const recent = entries.slice(0, 7).reverse();
@@ -933,13 +1006,370 @@ async function renderJournal() {
 }
 
 // ---------------------------------------------------------------------
+// v31 ปฏิทิน + แจ้งเตือน (แบบ ooca): ตั้งเตือน 9Q / บันทึกความรู้สึก แยกกัน
+//   เห็นในแอป (กล่องบนหน้าหลัก) + เพิ่มลงปฏิทินมือถือ (.ics หรือ Google Calendar) ให้มือถือเด้งเตือนเอง
+// ---------------------------------------------------------------------
+const REMINDER_ICON = { assessment: "📋", journal: "📝" };
+const APP_URL = () => (location.protocol.startsWith("http") ? location.origin + "/" : "");
+const pad2 = (n) => String(n).padStart(2, "0");
+const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const reminderText = (kind) => kind === "assessment"
+  ? { title: "PSYNEST: ทำแบบประเมิน 9Q", desc: "ใช้เวลาประมาณ 2 นาที ทำซ้ำเพื่อดูว่าใจเราเปลี่ยนไปยังไง" }
+  : { title: "PSYNEST: เขียนบันทึกความรู้สึก", desc: "เลือกอารมณ์ของวันนี้ แล้วเขียนสั้นๆ สักบรรทัดก็ได้" };
+
+// ครั้งถัดไป + เวลา -> 20261125T190000 (เวลาไทย) เริ่มจากครั้งถัดไป ไม่ให้ปฏิทินมีนัดย้อนหลัง
+const firstDate = (s) => (s.next_dates && s.next_dates[0]) || s.start_date;
+const icsStamp = (s) => firstDate(s).replace(/-/g, "") + "T" + s.time_of_day.replace(":", "") + "00";
+const icsEsc = (t) => String(t).replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+const rrule = (s) => (s.interval_days % 7 === 0 ? `FREQ=WEEKLY;INTERVAL=${s.interval_days / 7}` : `FREQ=DAILY;INTERVAL=${s.interval_days}`);
+
+function buildIcs(schedules) {
+  const now = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const uidBase = (state.user && state.user.user_id) || "jaidee";
+  const events = schedules.filter((s) => s.enabled).map((s) => {
+    const t = reminderText(s.kind), url = APP_URL();
+    return ["BEGIN:VEVENT", `UID:jaidee-${s.kind}-${uidBase}@jaidee`, `DTSTAMP:${now}`,
+      `DTSTART;TZID=Asia/Bangkok:${icsStamp(s)}`, "DURATION:PT10M", `RRULE:${rrule(s)}`,
+      `SUMMARY:${icsEsc(t.title)}`, `DESCRIPTION:${icsEsc(t.desc + (url ? "\nเปิดแอป: " + url : ""))}`, ...(url ? [`URL:${url}`] : []),
+      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsEsc(t.title)}`, "TRIGGER:PT0M", "END:VALARM", "END:VEVENT"];
+  });
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//jaidee//reminders//TH", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VTIMEZONE", "TZID:Asia/Bangkok", "BEGIN:STANDARD", "DTSTART:19700101T000000", "TZOFFSETFROM:+0700", "TZOFFSETTO:+0700",
+    "TZNAME:ICT", "END:STANDARD", "END:VTIMEZONE", ...events.flat(), "END:VCALENDAR"].join("\r\n");
+}
+
+function googleCalUrl(s) {
+  const t = reminderText(s.kind);
+  const start = icsStamp(s), [hh, mm] = s.time_of_day.split(":").map(Number);
+  const endMin = hh * 60 + mm + 10;
+  const end = firstDate(s).replace(/-/g, "") + "T" + pad2(Math.floor(endMin / 60) % 24) + pad2(endMin % 60) + "00";
+  const q = new URLSearchParams({ action: "TEMPLATE", text: t.title, dates: `${start}/${end}`, ctz: "Asia/Bangkok",
+    details: t.desc + (APP_URL() ? "\nเปิดแอป: " + APP_URL() : ""), recur: `RRULE:${rrule(s)}` });
+  return "https://calendar.google.com/calendar/render?" + q.toString();
+}
+
+function downloadIcs(schedules) {
+  const blob = new Blob([buildIcs(schedules)], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = "jaidee-reminders.ics";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const thDate = (iso, opts = { weekday: "short", day: "numeric", month: "short" }) => new Date(iso + "T12:00:00").toLocaleDateString("th-TH", opts);
+
+// ทุกวันที่จะเตือนในช่วง [from, to] (ใช้ระบายในปฏิทิน)
+function reminderDatesBetween(s, from, to) {
+  const out = [];
+  if (!s.enabled) return out;
+  const start = new Date(s.start_date + "T12:00:00");
+  let k = Math.max(0, Math.ceil((from - start) / 86400000 / s.interval_days));
+  for (let d = new Date(start.getTime() + k * s.interval_days * 86400000); d <= to; k++, d = new Date(start.getTime() + k * s.interval_days * 86400000)) out.push(ymd(d));
+  return out;
+}
+
+async function renderCalendar() {
+  wrap(`<p class="subtitle">กำลังโหลด...</p>`);
+  const [rem, history, journal] = await Promise.all([
+    api("GET", "/reminders"), api("GET", "/assessments"), api("GET", "/journal").catch(() => []),
+  ]);
+  let schedules = rem.schedules;
+  const today = new Date();
+  let month = new Date(today.getFullYear(), today.getMonth(), 1);
+  let savedKind = null;
+
+  function monthGrid() {
+    const first = new Date(month), last = new Date(month.getFullYear(), month.getMonth() + 1, 0, 23);
+    const byDay = {};
+    const add = (d, k, v) => { (byDay[d] = byDay[d] || {})[k] = v; };
+    history.forEach((a) => add(ymd(new Date(a.completed_at)), "assess", a));
+    journal.slice().reverse().forEach((e) => add(ymd(new Date(e.created_at)), "mood", e.mood)); // ใหม่สุดของวันทับ
+    schedules.forEach((s) => reminderDatesBetween(s, first, last).forEach((d) => add(d, "rem_" + s.kind, true)));
+    const cells = [];
+    for (let i = 0; i < first.getDay(); i++) cells.push(`<div class="cal-cell empty"></div>`);
+    for (let day = 1; day <= last.getDate(); day++) {
+      const d = ymd(new Date(month.getFullYear(), month.getMonth(), day)), x = byDay[d] || {};
+      const isT = d === ymd(today);
+      const marks = [
+        x.assess ? `<span title="ทำ 9Q: ${x.assess.total_score}/27" class="cal-mark ${x.assess.self_harm_risk_flag ? "risk" : ""}">📋</span>` : "",
+        x.mood ? `<span title="บันทึก: ${moodOf(x.mood).label}">${moodOf(x.mood).emoji}</span>` : "",
+        x.rem_assessment && !x.assess ? `<span class="cal-rem" title="วันเตือนทำ 9Q">🔔</span>` : "",
+        x.rem_journal && !x.mood ? `<span class="cal-rem" title="วันเตือนเขียนบันทึก">✏️</span>` : "",
+      ].join("");
+      cells.push(`<div class="cal-cell ${isT ? "today" : ""}" aria-label="${thDate(d, { day: "numeric", month: "long" })}"><span class="cal-day">${day}</span><span class="cal-marks">${marks}</span></div>`);
+    }
+    return cells.join("");
+  }
+
+  function scheduleCard(s) {
+    return `<div class="reminder-row" data-kind="${s.kind}">
+        <div class="reminder-head">
+          <strong>${REMINDER_ICON[s.kind]} เตือน${escapeHtml(s.label)}</strong>
+          <label class="switch"><input type="checkbox" name="enabled" ${s.enabled ? "checked" : ""} /><span>${s.enabled ? "เปิด" : "ปิด"}</span></label>
+        </div>
+        <div class="reminder-fields" ${s.enabled ? "" : "hidden"}>
+          <div class="field"><label>ความถี่</label><select name="interval_days">
+            ${s.interval_options.map((o) => `<option value="${o.days}" ${o.days === s.interval_days ? "selected" : ""}>${o.label}</option>`).join("")}</select></div>
+          <div class="field"><label>เริ่มวันที่</label><input type="date" name="start_date" value="${s.start_date}" /></div>
+          <div class="field"><label>เวลา</label><input type="time" name="time_of_day" value="${s.time_of_day}" /></div>
+        </div>
+        <p class="subtitle reminder-next">${s.enabled && s.next_dates.length
+          ? `ครั้งถัดไป: ${s.next_dates.map((d) => thDate(d)).join(" · ")} เวลา ${s.time_of_day} น.` : "ปิดการแจ้งเตือนเรื่องนี้อยู่"}
+          ${savedKind === s.kind ? ` <span class="saved-ok">บันทึกแล้ว ✓</span>` : ""}</p>
+        <p class="error-text" data-err hidden></p>
+      </div>`;
+  }
+
+  function paint() {
+    const enabled = schedules.filter((s) => s.enabled);
+    wrap(`
+      <h1>ปฏิทินและการแจ้งเตือน</h1>
+      <p class="subtitle">ตั้งให้แอปชวนทำแบบประเมินและเขียนบันทึกเป็นประจำ แล้วดูย้อนหลังได้ว่าทำวันไหนบ้าง</p>
+
+      <div class="card">
+        <h2>การแจ้งเตือน</h2>
+        ${schedules.map(scheduleCard).join("")}
+      </div>
+
+      <div class="card">
+        <h2>ให้มือถือเตือนด้วย</h2>
+        <p class="subtitle" style="margin-top:0">การแจ้งเตือนในแอปจะเห็นตอนเปิดแอปเท่านั้น ถ้าอยากให้มือถือเด้งเตือนแม้ไม่ได้เปิดแอป ให้เพิ่มลงปฏิทินของมือถือ (ทำครั้งเดียว ถ้าเปลี่ยนวันหรือเวลา ให้เพิ่มใหม่อีกครั้ง)</p>
+        ${enabled.length === 0 ? `<p class="subtitle">เปิดการแจ้งเตือนอย่างน้อย 1 เรื่องก่อนนะคะ</p>` : `
+        <div class="cal-export">
+          <button class="btn" type="button" id="ics-btn">📅 เพิ่มลงปฏิทินมือถือ</button>
+          ${enabled.map((s) => `<a class="btn btn-secondary" target="_blank" rel="noopener" href="${googleCalUrl(s)}">Google Calendar: ${escapeHtml(s.label)}</a>`).join("")}
+        </div>
+        <p class="subtitle" style="font-size:0.82rem">iPhone: กดปุ่มแรก แล้วเลือก "เพิ่มทั้งหมด" · Android: ใช้ปุ่ม Google Calendar ทีละเรื่องแล้วกด "บันทึก"</p>`}
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <button class="btn btn-secondary cal-nav" type="button" data-m="-1" aria-label="เดือนก่อน">‹</button>
+          <h2 style="margin:0">${month.toLocaleDateString("th-TH", { month: "long", year: "numeric" })}</h2>
+          <button class="btn btn-secondary cal-nav" type="button" data-m="1" aria-label="เดือนถัดไป">›</button>
+        </div>
+        <div class="cal-grid cal-week">${["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"].map((d) => `<div>${d}</div>`).join("")}</div>
+        <div class="cal-grid">${monthGrid()}</div>
+        <p class="subtitle cal-legend">📋 ทำ 9Q แล้ว (สีแดง = ข้อ 9 มีความเสี่ยง) · 😐 อารมณ์ในบันทึก · 🔔 วันเตือนทำ 9Q · ✏️ วันเตือนเขียนบันทึก</p>
+      </div>
+    `);
+
+    app.querySelectorAll(".cal-nav").forEach((b) => b.addEventListener("click", () => {
+      month = new Date(month.getFullYear(), month.getMonth() + Number(b.dataset.m), 1);
+      paint();
+    }));
+    const ics = app.querySelector("#ics-btn");
+    if (ics) ics.addEventListener("click", () => { downloadIcs(schedules); showToast("ดาวน์โหลดไฟล์ปฏิทินแล้ว เปิดไฟล์เพื่อเพิ่มลงปฏิทิน"); });
+    app.querySelectorAll(".reminder-row").forEach((rowEl) => {
+      const kind = rowEl.dataset.kind;
+      rowEl.querySelectorAll("input, select").forEach((inp) => inp.addEventListener("change", async () => {
+        const get = (n) => rowEl.querySelector(`[name="${n}"]`);
+        const errEl = rowEl.querySelector("[data-err]");
+        errEl.hidden = true;
+        try {
+          const res = await api("PUT", `/reminders/${kind}`, {
+            enabled: get("enabled").checked, interval_days: Number(get("interval_days").value),
+            start_date: get("start_date").value, time_of_day: get("time_of_day").value,
+          });
+          schedules = res.schedules;
+          savedKind = kind;
+          paint();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.hidden = false;
+        }
+      }));
+    });
+  }
+  paint();
+}
+
+// ---------------------------------------------------------------------
+// v31 คลังแบบฝึกดูแลใจ (แบบ ooca): ฝึกได้เองในแอป ไม่เก็บสิ่งที่พิมพ์
+// ---------------------------------------------------------------------
+const EXERCISES = [
+  { id: "breathe", icon: "🌬️", title: "หายใจช้าๆ 4-2-6", time: "1-3 นาที", text: "มีวงกลมช่วยจับจังหวะ ช่วยให้ใจเย็นลงเวลาตื่นเต้นหรือกังวล" },
+  { id: "ground", icon: "🖐️", title: "5-4-3-2-1 กลับมาอยู่กับตอนนี้", time: "3 นาที", text: "ใช้ประสาทสัมผัสดึงใจกลับมา เวลาคิดวนหรือใจลอยไปไกล" },
+  { id: "muscle", icon: "💪", title: "คลายกล้ามเนื้อทีละส่วน", time: "4 นาที", text: "เกร็งแล้วคลาย ช่วยให้รู้ตัวว่าตรงไหนตึง เหมาะก่อนนอน" },
+  { id: "good3", icon: "🌟", title: "3 เรื่องดีๆ วันนี้", time: "3 นาที", text: "เขียนเรื่องเล็กๆ ที่ทำให้ยิ้มได้ แล้วเก็บลงบันทึกความรู้สึก" },
+];
+const ARTICLES = [
+  { icon: "😴", title: "นอนไม่ค่อยหลับ ลองแบบนี้", points: [
+    "เข้านอนและตื่นเวลาเดิมทุกวัน รวมวันหยุดด้วย",
+    "เลิกเล่นมือถือก่อนนอนสัก 30 นาที แสงจอทำให้สมองยังตื่นอยู่",
+    "เลี่ยงกาแฟ ชาเย็น น้ำอัดลม หลังบ่ายสอง",
+    "นอนไม่หลับเกิน 20 นาที ลุกไปทำอะไรเบาๆ ในที่แสงสลัว แล้วค่อยกลับมานอน",
+    "ถ้านอนไม่หลับติดต่อกันหลายสัปดาห์จนกระทบการเรียน ลองปรึกษาแพทย์" ] },
+  { icon: "📚", title: "เครียดเรื่องเรียนและสอบ", points: [
+    "แบ่งงานใหญ่เป็นชิ้นเล็กๆ เริ่มจากชิ้นที่ใช้เวลาไม่เกิน 10 นาที",
+    "อ่าน 25 นาที พัก 5 นาที (เทคนิคโพโมโดโร) แล้วลุกขยับตัวตอนพัก",
+    "เทียบกับตัวเองเมื่อวาน ไม่ต้องเทียบกับเพื่อน",
+    "บอกครูหรือผู้ปกครองตรงๆ ถ้างานเยอะจนทำไม่ทัน ขอเลื่อนหรือขอคำแนะนำได้",
+    "นอนให้พอ สมองจำสิ่งที่อ่านได้ดีขึ้นตอนเรานอนหลับ" ] },
+  { icon: "🤝", title: "เมื่อไหร่ควรขอความช่วยเหลือ", points: [
+    "รู้สึกเศร้า เบื่อ หรือไม่มีความสุขเกือบทุกวัน นานเกิน 2 สัปดาห์",
+    "การนอน การกิน การเรียน หรือความสัมพันธ์เปลี่ยนไปมาก",
+    "ผล 9Q อยู่ระดับปานกลางขึ้นไป หรือข้อ 9 มีความเสี่ยง",
+    "เริ่มด้วยการเล่าให้คนที่ไว้ใจฟัง ครูแนะแนว หรือห้องพยาบาลของโรงเรียน",
+    "มีความคิดทำร้ายตัวเอง โทร 1323 ได้ทันที ตลอด 24 ชั่วโมง ฟรี หรือ 1669 ถ้าฉุกเฉิน" ] },
+];
+let exerciseTimer = null;
+const stopExerciseTimer = () => { if (exerciseTimer) { clearInterval(exerciseTimer); clearTimeout(exerciseTimer); exerciseTimer = null; } };
+const reducedMotion = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function renderExercises() {
+  stopExerciseTimer();
+  const open = state.params && state.params.exercise;
+  if (open) return renderExercise(open);
+  wrap(`
+    <h1>ฝึกดูแลใจ</h1>
+    <p class="subtitle">แบบฝึกสั้นๆ ทำได้เองทุกที่ ไม่มีถูกผิด ถ้าทำแล้วไม่สบายใจ หยุดได้ทันที</p>
+    <div class="exercise-grid">
+      ${EXERCISES.map((x) => `<a href="#" class="exercise-card" data-ex="${x.id}">
+          <span class="ex-icon" aria-hidden="true">${x.icon}</span>
+          <span class="ex-body"><strong>${x.title}</strong><span>${x.text}</span><small>⏱ ${x.time}</small></span></a>`).join("")}
+    </div>
+    <h2>อ่านสั้นๆ</h2>
+    ${ARTICLES.map((a) => `<details class="card article"><summary><span aria-hidden="true">${a.icon}</span> ${a.title}</summary>
+        <ul>${a.points.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul></details>`).join("")}
+    <p class="subtitle" style="font-size:0.82rem">แบบฝึกเหล่านี้ช่วยดูแลใจเบื้องต้น ไม่ได้แทนการรักษา ถ้ารู้สึกไม่ปลอดภัย โทร 1323 ได้ตลอด 24 ชั่วโมง</p>
+  `);
+  app.querySelectorAll("[data-ex]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); navigate("exercises", { exercise: a.dataset.ex }); }));
+}
+
+function exerciseShell(x, inner) {
+  wrap(`
+    <a href="#" class="back-link" data-nav="exercises">‹ แบบฝึกทั้งหมด</a>
+    <h1>${x.icon} ${x.title}</h1>
+    <div class="card exercise-player">${inner}</div>
+    <p class="subtitle" style="font-size:0.82rem">ถ้ารู้สึกไม่ปลอดภัย โทร 1323 ได้ตลอด 24 ชั่วโมง ฟรี</p>`);
+}
+
+function exerciseDone(x, msg) {
+  stopExerciseTimer();
+  exerciseShell(x, `<div class="ex-done"><div class="tour-icon">🌿</div><h2>เก่งมากเลย</h2><p>${msg}</p>
+    <div class="ex-actions"><a class="btn btn-secondary" href="#" data-nav="exercises">ดูแบบฝึกอื่น</a>
+    <a class="btn" href="#" data-nav="journal">เขียนบันทึกความรู้สึก</a></div></div>`);
+}
+
+function renderExercise(id) {
+  const x = EXERCISES.find((e) => e.id === id);
+  if (!x) return navigate("exercises");
+  if (id === "breathe") return breatheExercise(x);
+  if (id === "good3") return goodThingsExercise(x);
+  const steps = id === "ground" ? [
+    ["👀", "มองรอบตัว หาสิ่งที่เห็น 5 อย่าง", "ค่อยๆ ไล่สายตา บอกชื่อในใจทีละอย่าง เช่น โต๊ะ หน้าต่าง ต้นไม้"],
+    ["✋", "สัมผัส 4 อย่าง", "รู้สึกถึงเท้าที่แตะพื้น เสื้อที่ใส่ มือที่วางอยู่ ลมที่ผ่านผิว"],
+    ["👂", "ฟังเสียง 3 อย่าง", "เสียงไกลๆ เสียงใกล้ตัว หรือเสียงลมหายใจของตัวเอง"],
+    ["👃", "ได้กลิ่น 2 อย่าง", "ถ้าไม่ได้กลิ่นอะไร นึกถึงกลิ่นที่ชอบ 2 อย่างแทนก็ได้"],
+    ["💬", "บอกสิ่งดีๆ กับตัวเอง 1 อย่าง", "เช่น \"ตอนนี้ฉันปลอดภัย\" หรือ \"ฉันกำลังพยายามดูแลตัวเองอยู่\""],
+  ] : [
+    ["✊", "มือ", "กำมือแน่นๆ"], ["💪", "แขน", "งอแขน เกร็งกล้ามแขน"], ["🤷", "ไหล่", "ยกไหล่ขึ้นชิดหู"],
+    ["😬", "ใบหน้า", "หลับตาแน่น ย่นหน้า"], ["🫁", "ท้อง", "แขม่วท้องเกร็งไว้"], ["🦵", "ขาและเท้า", "เหยียดขา จิกปลายเท้า"],
+  ];
+  let i = 0;
+  const muscle = id === "muscle";
+  function step() {
+    stopExerciseTimer();
+    const [ic, title, hint] = steps[i], last = i === steps.length - 1;
+    exerciseShell(x, `
+      <div class="ex-progress">${steps.map((_, k) => `<span class="${k <= i ? "on" : ""}"></span>`).join("")}</div>
+      <div class="ex-step-icon" aria-hidden="true">${ic}</div>
+      <h2>${muscle ? "ส่วนที่ " + (i + 1) + ": " : ""}${title}</h2>
+      <p class="ex-hint">${hint}</p>
+      ${muscle ? `<p class="ex-phase" id="ex-phase" aria-live="polite">เตรียมตัว...</p>` : ""}
+      <div class="ex-actions">
+        ${i > 0 ? `<button class="btn btn-secondary" type="button" data-s="back">ย้อนกลับ</button>` : ""}
+        <button class="btn" type="button" data-s="next">${last ? "เสร็จแล้ว" : "ถัดไป"}</button>
+      </div>`);
+    app.querySelector('[data-s="next"]').addEventListener("click", () => {
+      if (last) exerciseDone(x, muscle ? "ลองสังเกตว่าร่างกายตอนนี้ต่างจากตอนเริ่มไหม ส่วนไหนคลายลงบ้าง" : "ใจกลับมาอยู่กับตอนนี้แล้ว ทำซ้ำได้ทุกครั้งที่คิดวนหรือกังวล");
+      else { i++; step(); }
+    });
+    const back = app.querySelector('[data-s="back"]');
+    if (back) back.addEventListener("click", () => { i--; step(); });
+    if (muscle) { // เกร็ง 5 วิ -> คลาย 10 วิ -> ไปส่วนถัดไปเอง
+      let t = 0;
+      const ph = () => app.querySelector("#ex-phase");
+      exerciseTimer = setInterval(() => {
+        t++;
+        const el = ph(); if (!el) return stopExerciseTimer();
+        if (t <= 2) el.textContent = "เตรียมตัว...";
+        else if (t <= 7) el.textContent = `เกร็งค้างไว้... ${8 - t}`;
+        else if (t <= 17) el.textContent = `ปล่อยคลาย หายใจออกช้าๆ... ${18 - t}`;
+        else { stopExerciseTimer(); el.textContent = "ดีมาก กด \"ถัดไป\" ได้เลย"; }
+      }, 1000);
+    }
+  }
+  step();
+}
+
+function breatheExercise(x) {
+  const PHASES = [["หายใจเข้า", 4, "in"], ["ค้างไว้", 2, "hold"], ["ผ่อนออกช้าๆ", 6, "out"]];
+  let minutes = 1;
+  function setup() {
+    stopExerciseTimer();
+    exerciseShell(x, `
+      <p class="ex-hint">นั่งสบายๆ หายใจเข้าทางจมูก 4 วินาที ค้าง 2 วินาที ผ่อนออกทางปาก 6 วินาที หายใจออกยาวกว่าเข้าช่วยให้ร่างกายผ่อนคลาย</p>
+      <div class="field"><label>ทำนานเท่าไหร่</label>
+        <div class="ex-choice">${[1, 2, 3].map((m) => `<button type="button" class="mood-pill ${m === minutes ? "selected" : ""}" data-min="${m}">${m} นาที</button>`).join("")}</div></div>
+      <div class="ex-actions"><button class="btn" type="button" id="ex-start">เริ่ม</button></div>`);
+    app.querySelectorAll("[data-min]").forEach((b) => b.addEventListener("click", () => { minutes = Number(b.dataset.min); setup(); }));
+    app.querySelector("#ex-start").addEventListener("click", run);
+  }
+  function run() {
+    const end = Date.now() + minutes * 60000;
+    let p = 0, left = PHASES[0][1];
+    exerciseShell(x, `
+      <div class="breath-wrap"><div class="breath-circle" id="breath"></div></div>
+      <p class="ex-phase" id="ex-phase" aria-live="polite"></p>
+      <p class="ex-hint" id="ex-left"></p>
+      <div class="ex-actions"><button class="btn btn-secondary" type="button" id="ex-stop">หยุด</button></div>`);
+    app.querySelector("#ex-stop").addEventListener("click", () => exerciseDone(x, "แค่หยุดหายใจช้าๆ สักครู่ก็เป็นการดูแลตัวเองแล้ว"));
+    const show = () => {
+      const el = app.querySelector("#ex-phase"), c = app.querySelector("#breath"), l = app.querySelector("#ex-left");
+      if (!el) return stopExerciseTimer();
+      const [name, secs, cls] = PHASES[p];
+      el.textContent = `${name} ${left}`;
+      if (left === secs) { c.className = "breath-circle " + cls; c.style.transitionDuration = reducedMotion() ? "0s" : secs + "s"; }
+      l.textContent = `เหลืออีกประมาณ ${Math.max(0, Math.ceil((end - Date.now()) / 1000))} วินาที`;
+    };
+    show();
+    exerciseTimer = setInterval(() => {
+      left--;
+      if (left === 0) {
+        p = (p + 1) % PHASES.length;
+        left = PHASES[p][1];
+        if (p === 0 && Date.now() >= end) return exerciseDone(x, "ลองสังเกตลมหายใจและไหล่ของตัวเองตอนนี้ ค่อยๆ ใช้ชีวิตต่อด้วยจังหวะสบายๆ นะคะ");
+      }
+      show();
+    }, 1000);
+  }
+  setup();
+}
+
+function goodThingsExercise(x) {
+  exerciseShell(x, `
+    <p class="ex-hint">เรื่องเล็กแค่ไหนก็ได้ เช่น ข้าวเที่ยงอร่อย เพื่อนทักมา ทำการบ้านเสร็จ แล้วลองคิดว่าเพราะอะไรเรื่องนั้นถึงเกิดขึ้น</p>
+    ${[1, 2, 3].map((n) => `<div class="field"><label for="g${n}">เรื่องที่ ${n}</label><input id="g${n}" maxlength="200" autocomplete="off" /></div>`).join("")}
+    <div class="ex-actions"><button class="btn" type="button" id="ex-save">เก็บลงบันทึกความรู้สึก</button></div>
+    <p class="subtitle" style="font-size:0.82rem">ข้อความจะไปอยู่ในหน้าบันทึกให้เลือกอารมณ์ก่อนกดบันทึก ถ้ายังไม่กดบันทึกจะไม่ถูกเก็บ</p>`);
+  app.querySelector("#ex-save").addEventListener("click", () => {
+    const items = [1, 2, 3].map((n) => app.querySelector("#g" + n).value.trim()).filter(Boolean);
+    if (!items.length) { showToast("ลองเขียนสักเรื่องก่อนนะคะ"); return; }
+    navigate("journal", { draft: "3 เรื่องดีๆ วันนี้\n" + items.map((t, k) => `${k + 1}. ${t}`).join("\n") });
+  });
+}
+
+// ---------------------------------------------------------------------
 // v30 ทัวร์แนะนำการใช้งาน: โผล่ครั้งแรกหลังเข้าหน้าหลัก ดูซ้ำได้จากปุ่ม "❔ คู่มือ" บนเมนู
 // ---------------------------------------------------------------------
 const TOUR_STEPS = [
-  { icon: "👋", title: "ยินดีต้อนรับสู่ใจดี", text: "ใจดีเป็นเพื่อนช่วยดูแลใจ ใช้ได้ทุกวัน เราจะพาดูสั้นๆ ว่าในแอปมีอะไรบ้าง (5 ขั้น กดข้ามได้)" },
+  { icon: "👋", title: "ยินดีต้อนรับสู่ PSYNEST", text: "PSYNEST เป็นเพื่อนช่วยดูแลใจ ใช้ได้ทุกวัน เราจะพาดูสั้นๆ ว่าในแอปมีอะไรบ้าง (6 ขั้น กดข้ามได้)" },
   { icon: "📋", title: "แบบประเมิน 9Q", text: "9 ข้อ ใช้เวลาประมาณ 2 นาที ช่วยบอกว่าตอนนี้ใจเราอยู่ระดับไหน ผลทุกครั้งดูย้อนหลังเป็นกราฟได้ที่เมนู \"ประวัติ\" และดาวน์โหลดเป็นไฟล์ได้" },
   { icon: "💬", title: "แชทบอทรับฟัง", text: "อยากระบายหรืออยากได้คำแนะนำ พิมพ์คุยได้เลย บอทจะฟังและถามก่อน ถ้าอยากได้แนวทางให้พิมพ์ว่า \"ควรทำยังไงดี\"" },
   { icon: "📝", title: "บันทึกความรู้สึก", text: "เลือกอารมณ์ของวันนี้แล้วเขียนสั้นๆ ไว้อ่านเอง บอทไม่ตอบ ทำทุกวันจะเห็นว่าอารมณ์เราเปลี่ยนไปยังไง" },
+  { icon: "📅", title: "ปฏิทินเตือน + ฝึกดูแลใจ", text: "หน้า \"ปฏิทิน\" ตั้งให้แอปเตือนทำ 9Q และเขียนบันทึก (เริ่มต้นทุก 2 สัปดาห์) และเพิ่มลงปฏิทินมือถือให้เด้งเตือนได้ ส่วนหน้า \"ฝึกใจ\" มีแบบฝึกหายใจ ผ่อนคลาย และบทความสั้นๆ" },
   { icon: "☎️", title: "ถ้ารู้สึกไม่ปลอดภัย", text: "โทรสายด่วนสุขภาพจิต 1323 ได้ตลอด 24 ชั่วโมง ฟรี หรือ 1669 กรณีฉุกเฉิน ถ้าแอปเห็นข้อความที่น่าเป็นห่วงจะแสดงปุ่มโทรให้ทันที\n\nหน้าหลักมีกล่อง \"วันนี้ทำอะไรต่อดี\" คอยบอกขั้นต่อไป และกดปุ่ม ❔ คู่มือ บนเมนูเพื่อดูหน้านี้อีกครั้งได้" },
 ];
 
@@ -1003,32 +1433,15 @@ function startTour() {
 // ---------------------------------------------------------------------
 async function renderSettings() {
   wrap(`<p class="subtitle">กำลังโหลด...</p>`);
-  const prefs = await api("GET", "/notifications/preferences");
   const research = await api("GET", "/research/consent").catch(() => null);
 
+  // v31 การแจ้งเตือนย้ายไปหน้าปฏิทิน (ตั้งแยก 9Q / บันทึก ได้ทุก 1 วัน - 4 สัปดาห์ และเพิ่มลงปฏิทินมือถือได้)
   wrap(`
-    <h1>ตั้งค่าการแจ้งเตือน</h1>
-    <p class="subtitle">เลือกวันและเวลาที่สะดวกให้แอปเตือนคุณทำแบบประเมิน 9Q ทุกสัปดาห์</p>
+    <h1>ตั้งค่า</h1>
     <div class="card">
-      <form id="settings-form">
-        <div class="field field-checkbox">
-          <input type="checkbox" id="reminder_enabled" ${prefs.reminder_enabled ? "checked" : ""} />
-          <label for="reminder_enabled" style="margin:0">เปิดการแจ้งเตือนรายสัปดาห์</label>
-        </div>
-        <div class="field">
-          <label>วันที่แจ้งเตือน</label>
-          <select name="day_of_week">
-            ${DAY_LABELS.map((label, idx) => `<option value="${idx}" ${idx === prefs.day_of_week ? "selected" : ""}>${label}</option>`).join("")}
-          </select>
-        </div>
-        <div class="field">
-          <label>เวลาที่แจ้งเตือน</label>
-          <input type="time" name="time_of_day" value="${(prefs.time_of_day || "19:00").slice(0, 5)}" />
-        </div>
-        <p class="error-text" id="form-error" hidden></p>
-        <button class="btn" type="submit">บันทึกการตั้งค่า</button>
-        <span id="saved-msg" style="margin-left:0.8rem;color:var(--accent);font-size:0.88rem" hidden>บันทึกแล้ว ✓</span>
-      </form>
+      <h2>การแจ้งเตือน</h2>
+      <p class="subtitle" style="margin-top:0">ตั้งให้แอปเตือนทำแบบประเมิน 9Q และเขียนบันทึกความรู้สึก (เริ่มต้นทุก 2 สัปดาห์) และเพิ่มลงปฏิทินมือถือได้ที่หน้าปฏิทิน</p>
+      <a class="btn" href="#" data-nav="calendar">📅 ไปหน้าปฏิทินและการแจ้งเตือน</a>
     </div>
     ${research ? `
     <h2>การเก็บข้อมูลเพื่อการวิจัย</h2>
@@ -1054,26 +1467,6 @@ async function renderSettings() {
       state.pendingResearchSync = true;
       app.innerHTML = "";
       renderConsent();
-    }
-  });
-
-  app.querySelector("#settings-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const form = new FormData(e.target);
-    const errorEl = app.querySelector("#form-error");
-    const savedEl = app.querySelector("#saved-msg");
-    errorEl.hidden = true;
-    savedEl.hidden = true;
-    try {
-      await api("PUT", "/notifications/preferences", {
-        reminder_enabled: app.querySelector("#reminder_enabled").checked,
-        day_of_week: Number(form.get("day_of_week")),
-        time_of_day: form.get("time_of_day"),
-      });
-      savedEl.hidden = false;
-    } catch (err) {
-      errorEl.textContent = err.message;
-      errorEl.hidden = false;
     }
   });
 }

@@ -23,6 +23,7 @@ from .analytics import _safety_cards, build_assessment_output, build_chat_output
 from .crisis import assess, detect_sentiment, has_risk_signal
 from .dialogues import answered_yes_to_check
 from . import research_log
+from . import reminders
 from . import admin
 from .db import get_conn
 from .scoring import SEVERITY_LABEL_TH, score_assessment
@@ -247,6 +248,7 @@ def h_submit_assessment(conn, user_id, params, body):
         """,
         (completed, total_score, severity_level, int(self_harm_risk_flag), assessment_id),
     )
+    reminders.mark_done(conn, user_id, "assessment")  # v31 ทำแล้ว -> แจ้งเตือน 9Q ที่ค้างถือว่าอ่านแล้ว
     conn.commit()
 
     analysis = analyze_assessment(enriched_answers, total_score, severity_level, self_harm_risk_flag)
@@ -563,10 +565,26 @@ def h_submit_satisfaction(conn, user_id, params, body):
 
 
 def h_list_notifications(conn, user_id, params, body):
+    # v31 สร้างแจ้งเตือนที่ถึงเวลาแล้วตอนเปิดแอปด้วย (Render ฟรีหลับ ตัวจัดตารางอาจไม่ได้วิ่ง)
+    reminders.generate_for_user(conn, user_id)
     return rows(conn.execute(
-        "SELECT notification_id, type, title, body, scheduled_at, sent_at, status FROM notifications WHERE user_id = ? ORDER BY scheduled_at DESC LIMIT 50",
-        (user_id,),
+        "SELECT notification_id, type, title, body, scheduled_at, sent_at, status FROM notifications "
+        "WHERE user_id = ? AND status != 'skipped' AND scheduled_at <= ? ORDER BY scheduled_at DESC LIMIT 50",
+        (user_id, now_iso()),
     ).fetchall())
+
+
+# v31 ปฏิทินแจ้งเตือน
+def h_list_reminders(conn, user_id, params, body):
+    return {"schedules": reminders.list_schedules(conn, user_id), "timezone": "Asia/Bangkok"}
+
+
+def h_update_reminder(conn, user_id, params, body):
+    try:
+        reminders.update_schedule(conn, user_id, params["kind"], body)
+    except reminders.ReminderError as err:
+        raise ApiError(400, str(err)) from None
+    return {"schedules": reminders.list_schedules(conn, user_id), "timezone": "Asia/Bangkok"}
 
 
 def h_mark_read(conn, user_id, params, body):
@@ -692,6 +710,7 @@ def h_create_journal(conn, user_id, params, body):
              "บันทึกความรู้สึกเล่าว่าถูกทำร้าย/ไม่ปลอดภัย" if crisis["reply_kind"] == "abuse"
              else "บันทึกความรู้สึกมีสัญญาณความเสี่ยงทำร้ายตนเอง", ts),
         )
+    reminders.mark_done(conn, user_id, "journal")  # v31
     conn.commit()
 
     if _research_ok(conn, user_id):
@@ -770,6 +789,8 @@ ROUTES = [
     ("GET", r"^/api/chat/conversations/(?P<id>[^/]+)/messages$", h_list_messages, True, 200),
     ("POST", r"^/api/chat/conversations/(?P<id>[^/]+)/messages$", h_send_message, True, 201),
     ("POST", r"^/api/chat/conversations/(?P<id>[^/]+)/satisfaction$", h_submit_satisfaction, True, 201),
+    ("GET", r"^/api/reminders$", h_list_reminders, True, 200),
+    ("PUT", r"^/api/reminders/(?P<kind>assessment|journal)$", h_update_reminder, True, 200),
     ("GET", r"^/api/journal$", h_list_journal, True, 200),
     ("POST", r"^/api/journal$", h_create_journal, True, 201),
     ("DELETE", r"^/api/journal/(?P<id>[^/]+)$", h_delete_journal, True, 200),

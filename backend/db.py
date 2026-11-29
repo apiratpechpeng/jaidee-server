@@ -174,6 +174,18 @@ CREATE TABLE IF NOT EXISTS consent_logs (
 );
 
 -- v30 สมุดบันทึกความรู้สึก (mood 1-5: แย่มาก ไม่ค่อยดี เฉยๆ ดี ดีมาก)
+-- v31 ปฏิทินแจ้งเตือน (แยกเรื่อง 9Q กับบันทึกความรู้สึก)
+CREATE TABLE IF NOT EXISTS reminder_schedules (
+    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    interval_days INTEGER NOT NULL DEFAULT 14,
+    start_date TEXT NOT NULL,
+    time_of_day TEXT NOT NULL DEFAULT '19:00',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, kind)
+);
+
 CREATE TABLE IF NOT EXISTS journal_entries (
     entry_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
