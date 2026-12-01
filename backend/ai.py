@@ -21,6 +21,7 @@ import urllib.request
 from .chatbot import KNOWLEDGE, MAX_BUBBLE_CHARS, MAX_BUBBLES, LAYOUT_LIMITS, MAX_LONG_CHARS, build_reply, split_to_bubbles
 from .dialogues import dialogue_examples
 from . import encourage as encourage_mod
+from . import rag_engine
 from .privacy import scrub
 from .scenarios import examples_for, title_for
 from .scoring import SEVERITY_LABEL_TH
@@ -215,6 +216,34 @@ _guard = threading.local()
 _SAFETY_REASONS = ("มีคำต้องห้าม", "มีเบอร์ที่ไม่ได้อนุญาต", "ทำเบอร์สายด่วนในร่างหาย")
 
 
+# ---------------------------------------------------------------------
+# v38 Hybrid Pipeline: Crisis Gate (crisis.py) -> หัวข้อ/เจตนา (chatbot.py, situation.py, nlp.py)
+# -> RAG ค้นแนวทาง 3 อันดับ (rag_engine.py) -> Gemini เรียบเรียงในกรอบแนวทาง (temperature ต่ำ) -> ด่านตรวจคำตอบ
+# ---------------------------------------------------------------------
+LLM_TEMPERATURE = 0.25  # ต่ำ = ตอบนิ่ง ตรงกรอบ ไม่แต่งเกิน (เดิม 0.6-0.7)
+_GROUNDED_RULES = (
+    "กฎเหล็ก (ต้องทำตามทุกข้อ): "
+    "1) ห้ามวินิจฉัยโรค ห้ามพูดถึงยาหรือการรักษา ห้ามให้คำแนะนำทางการแพทย์ "
+    "2) ห้ามสั่งสอนหรือให้คำแนะนำที่ผู้ใช้ไม่ได้ขอ เน้นสะท้อนความรู้สึกให้ตรงกับสิ่งที่ผู้ใช้พิมพ์ ไม่พูดนอกเรื่อง "
+    "3) ยึดน้ำเสียง โครงสร้าง และขอบเขตจาก [Reference Guidelines] และร่างของระบบเท่านั้น ห้ามแต่งเรื่อง ห้ามเพิ่มข้อเท็จจริงที่ผู้ใช้ไม่ได้เล่า "
+    "4) ถ้าไม่มีแนวทางที่เกี่ยวข้อง ให้ตอบรับฟังเรียบๆ และถามคำถามปลายเปิดเบาๆ 1 ข้อ\n"
+)
+
+
+def _rag_refs(history: list[dict], draft: dict, sentiment: str) -> list[dict]:
+    """ค้นแนวทางจากคลัง (พังแบบไหนก็คืนรายการว่าง แชทยังตอบได้ตามปกติ)"""
+    last = next((m["content"] for m in reversed(history) if m["sender"] == "user"), "")
+    try:
+        return rag_engine.retrieve(last, draft.get("topic"), draft.get("secondary_topic"), sentiment, draft.get("intent"))
+    except Exception as err:  # noqa: BLE001
+        print(f"ค้นแนวทาง (RAG) ไม่สำเร็จ: {type(err).__name__}: {err}")
+        return []
+
+
+def _grounding(draft: dict | None) -> str:
+    return rag_engine.format_block((draft or {}).get("rag_refs") or []) + _GROUNDED_RULES
+
+
 def _mark_safety_block(reason: str) -> None:
     _guard.blocked = True
     print(f"🛡️ ด่านตรวจความปลอดภัยทิ้งคำตอบของ Gemini: {reason}")
@@ -239,11 +268,15 @@ def reply_to_chat(history: list[dict], sentiment: str, safety: dict | None = Non
 
     def finish(out):
         out["safety_blocked"] = bool(getattr(_guard, "blocked", False))
+        out["rag_refs"] = meta.get("rag_refs", [])  # v38 แนวทางที่ค้นได้ (ว่าง = ไม่ได้ส่งให้ Gemini หรือไม่มีที่ตรง)
         return out
 
     # v19 คำตอบจากคลังบทสนทนา / คุยเล่น / ถามเช็กคำกำกวม: ใช้ตามที่เขียนไว้ ไม่ให้ Gemini แต่งใหม่
     if draft["is_crisis"] or draft.get("layout") == "dialogue" or not _api_key():
         return finish(result)
+    # v38 RAG: ค้นแนวทาง 3 อันดับ (เฉพาะคำตอบที่จะส่งให้ Gemini ภาวะวิกฤตไม่มาถึงตรงนี้)
+    draft["rag_refs"] = _rag_refs(history, draft, sentiment)
+    meta["rag_refs"] = [r["id"] for r in draft["rag_refs"]]
     try:
         # v24 Gemini เป็นตัวหลัก: เขียนคำตอบเองทั้งหมด โดยทำตาม "ขั้นของบทสนทนา" ที่ manager.py คิดไว้
         # (เรื่องที่ผู้ใช้เล่า / กำลังคุยเรื่องไหน / ต้องทำอะไรในรอบนี้) ไม่ผ่านการตรวจ -> ใช้ร่างของระบบเรา
@@ -417,6 +450,7 @@ def _advise_with_gemini(history, draft: dict) -> list[str]:
         f"แต่ละกล่องไม่เกิน {MAX_BUBBLE_CHARS} ตัวอักษร (ประมาณ 1-2 ประโยค) ห้ามใช้หัวข้อ ตัวหนา หรือเลขข้อ "
         "ภาษาพูดอบอุ่นแบบเพื่อน ลงท้ายด้วย 'ครับ'\n"
         + "\n".join(box_lines) + "\n"
+        + _grounding(draft) +
         "ตอบเฉพาะข้อความคำตอบสุดท้ายเท่านั้น"
     )
 
@@ -431,7 +465,7 @@ def _advise_with_gemini(history, draft: dict) -> list[str]:
         turns.append({"role": "user", "parts": [{"text": ""}]})
     turns[-1]["parts"][0]["text"] += instruction
 
-    text = _call_gemini(_CHAT_SYSTEM_PROMPT, turns, max_tokens=4096, temperature=0.7).strip()
+    text = _call_gemini(_CHAT_SYSTEM_PROMPT, turns, max_tokens=4096, temperature=LLM_TEMPERATURE).strip()
     # เบอร์ที่ "ต้องมี" คือเบอร์ในคำเตือนความปลอดภัยที่สั่งให้ใส่ (ส่วนเบอร์ในคลังเป็นแค่แนวทาง ไม่บังคับ)
     required = safety if "safety" in roles else ""
     bubbles, reason = check_generated_reply(text, required, max_boxes=len(roles))
@@ -546,12 +580,13 @@ def _converse_with_gemini(history, draft: dict) -> list[str]:
         "ถามได้เพียง 1 คำถาม ไว้กล่องสุดท้าย, ตอบ 2-3 กล่อง คั่นด้วยบรรทัดว่าง รวมไม่เกิน 550 ตัวอักษร, "
         "ห้ามสอนวิธีบังคับหรือต้อนให้คนอื่นยอมรับ ห้ามแนะนำเรื่องสัมผัสร่างกาย ห้ามเดาเพศวิถีของใคร ให้เน้นความปลอดภัยและการเคารพกัน\n"
         f"ร่างจากระบบ (ใช้เป็นแนวทาง ปรับให้เป็นธรรมชาติและตรงเรื่องขึ้นได้):\n{draft['reply_text']}\n"
+        + _grounding(draft) +
         "ตอบเฉพาะข้อความคำตอบสุดท้ายเท่านั้น"
     )
     if not turns or turns[-1]["role"] != "user":
         turns.append({"role": "user", "parts": [{"text": ""}]})
     turns[-1]["parts"][0]["text"] += instruction
-    text = _call_gemini(_CHAT_SYSTEM_PROMPT, turns, max_tokens=4096, temperature=0.6).strip()
+    text = _call_gemini(_CHAT_SYSTEM_PROMPT, turns, max_tokens=4096, temperature=LLM_TEMPERATURE).strip()
     bubbles, why = check_generated_reply(text, draft["reply_text"], 3)
     if not bubbles:
         if why.startswith(_SAFETY_REASONS):
@@ -782,14 +817,14 @@ def _polish_with_gemini(history, draft: str, layout: str = "three", topic_info: 
         "โดยต้องรักษาสาระเดิมทั้งหมด (การสะท้อนความรู้สึก คำแนะนำ/ทางเลือกทุกข้อ และเบอร์โทรถ้ามี) "
         "ห้ามเพิ่มคำแนะนำใหม่ที่ไม่มีในร่าง ห้ามตัดคำแนะนำทิ้ง ห้ามใช้หัวข้อ ตัวหนา หรือลิสต์ "
         "ถ้าร่างมีคำถามให้คงคำถามไว้เพียง 1 ข้อ ถ้าร่างไม่มีคำถามห้ามเพิ่มคำถามเอง "
-        + layout_rule +
+        + layout_rule + _grounding(topic_info) +
         "ตอบเฉพาะข้อความคำตอบสุดท้ายเท่านั้น\n\n"
         f"ร่างคำตอบ:\n{draft}"
     )
     if not turns or turns[-1]["role"] != "user":
         turns.append({"role": "user", "parts": [{"text": ""}]})
     turns[-1]["parts"][0]["text"] += instruction
-    text = _call_gemini(_CHAT_SYSTEM_PROMPT, turns, max_tokens=4096, temperature=0.7).strip()
+    text = _call_gemini(_CHAT_SYSTEM_PROMPT, turns, max_tokens=4096, temperature=LLM_TEMPERATURE).strip()
     # ตรวจก่อนใช้: ต้องไม่ว่าง ไม่สั้นเกินไป ไม่ทิ้งเบอร์สายด่วน และไม่มีป้ายหัวข้อหลุดมา
     if len(text) < max(40, len(draft) * 0.4):
         return []

@@ -349,3 +349,13 @@ textarea { width: 100%; font-family: inherit; font-size: 1rem; padding: 0.7rem; 
 .welcome-9q { margin-bottom: 1.25rem; }
 .result-next { border: 2px solid var(--accent); }
 #withdraw-confirm .btn { margin: 0 0.4rem 0.4rem 0; }
+
+/* v38 ขั้นตอนครั้งแรก: แบบประเมิน -> แชทบอท -> ดูผล */
+.onboard-bar .brand { cursor: default; }
+.onboard-steps { display: flex; gap: 0.35rem; flex-wrap: wrap; font-size: 0.78rem; }
+.onboard-steps span { padding: 0.2rem 0.55rem; border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); }
+.onboard-steps span.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.onboard-steps span.done { background: var(--accent-soft); color: var(--accent); }
+.onboard-chat .btn { width: 100%; }
+@media (min-width: 640px) { .onboard-chat .btn { width: auto; } }
+.first-summary { border: 2px solid var(--accent); }

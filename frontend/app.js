@@ -12,6 +12,17 @@ function hasConsent() {
   // demo = เวอร์ชันทดลองบนเว็บ (ไม่เก็บข้อมูลวิจัย ข้อมูลอยู่ในเบราว์เซอร์เท่านั้น จึงข้ามหน้ายินยอม)
   return !!(state.research && (state.research.research_consent === true || state.research.demo === true));
 }
+// v38 ครั้งแรกที่ใช้: ทำ 9Q -> คุยกับแชทบอท -> กด "จบการคุยและดูผล" -> หน้าผล (ระหว่างนั้นไปหน้าอื่นไม่ได้)
+// เก็บขั้นไว้ในเครื่อง ปิดแอปแล้วเปิดใหม่ก็ทำต่อจากขั้นเดิม {stage: "assessment"|"chat", assessment_id, risk, chatRisk}
+function obKey() { return state.user ? `onboarding:${state.user.user_id}` : null; }
+function getOb() {
+  const k = obKey(); if (!k || !state.token) return null;
+  try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return state.obMem || null; }
+}
+function setOb(ob) {
+  state.obMem = ob; const k = obKey(); if (!k) return;
+  try { ob ? localStorage.setItem(k, JSON.stringify(ob)) : localStorage.removeItem(k); } catch (e) { /* ใช้ในหน่วยความจำ */ }
+}
 function saveResearchChoice(choice) {
   state.research = choice;
   try { localStorage.setItem("research_choice", JSON.stringify(choice)); } catch (e) { /* ใช้ต่อในหน่วยความจำ */ }
@@ -149,6 +160,19 @@ function actionCardsHtml(cards) {
 
 function navbarHtml() {
   if (!state.token) return "";
+  const ob = getOb();
+  if (ob) {
+    return `
+    <header class="navbar onboard-bar">
+      <span class="brand">🌿 PSYNEST</span>
+      <span class="onboard-steps" aria-label="ขั้นตอนเริ่มใช้งาน">
+        <span class="${ob.stage === "assessment" ? "on" : "done"}">1 แบบประเมิน</span>
+        <span class="${ob.stage === "chat" ? "on" : ""}">2 คุยกับแชทบอท</span>
+        <span>3 ดูผล</span>
+      </span>
+      <nav><button data-action="logout">ออกจากระบบ</button></nav>
+    </header>`;
+  }
   const item = (view, label) => `<a href="#" data-nav="${view}" class="${state.view === view ? "active" : ""}">${label}</a>`;
   const anonymousBadge = state.user?.is_anonymous
     ? `<span class="badge badge-anonymous" title="บัญชีนี้ไม่ผูกกับอีเมลหรือชื่อจริง ถ้าล้างข้อมูลเบราว์เซอร์จะกลับเข้าบัญชีนี้ไม่ได้อีก">🕶️ โหมดไม่ระบุตัวตน</span>`
@@ -201,6 +225,12 @@ function render() {
   if (!hasConsent() && !["forgot", "reset"].includes(state.view)) state.view = "consent";
   // v37 ผู้ดูแลรีเซ็ตรหัสให้ -> ต้องตั้งรหัสใหม่ก่อนใช้ต่อ
   if (state.token && state.user && state.user.must_change_password && state.view !== "consent") state.view = "changepw";
+  // v38 ครั้งแรก: ต้องทำให้ครบก่อน (แบบประเมิน -> แชทบอท) ไปหน้าอื่นยังไม่ได้
+  const ob = getOb();
+  if (ob && !["consent", "changepw"].includes(state.view)) {
+    const allowed = ob.stage === "assessment" ? ["assessment"] : ["chat", "onboardsafety"];
+    if (!allowed.includes(state.view)) { state.view = allowed[0]; state.params = ob.stage === "assessment" ? { welcome: "first" } : {}; }
+  }
   const renderers = {
     consent: renderConsent,
     login: renderLogin,
@@ -208,6 +238,7 @@ function render() {
     forgot: renderForgot,
     reset: renderReset,
     changepw: renderChangePassword,
+    onboardsafety: renderOnboardSafety,
     dashboard: renderDashboard,
     assessment: renderAssessment,
     result: renderResult,
@@ -313,12 +344,28 @@ function renderLogin() {
 }
 
 // v37 หลังเข้าสู่ระบบ: ถ้ายังไม่เคยทำ 9Q หรือทำครั้งล่าสุดนานกว่า 14 วัน ให้ทำแบบประเมินก่อน
+// v38 ครั้งแรก (ยังไม่เคยทำ 9Q): เริ่มขั้นตอนครั้งแรก / ครั้งต่อๆ ไป: ไปหน้าหลัก เลือกเองได้ตามสบาย
 async function afterAuth() {
   if (state.user && state.user.must_change_password) return navigate("changepw");
+  if (getOb()) return render(); // ทำขั้นตอนครั้งแรกค้างไว้ -> ทำต่อจากขั้นเดิม
   const list = await api("GET", "/assessments").catch(() => null);
-  const last = Array.isArray(list) && list.length ? list[0] : null;
-  if (!last || daysSince(last.completed_at) >= REDO_DAYS) navigate("assessment", { welcome: last ? "redo" : "first" });
-  else navigate("dashboard");
+  if (Array.isArray(list) && list.length === 0) {
+    setOb({ stage: "assessment" });
+    return navigate("assessment", { welcome: "first" });
+  }
+  navigate("dashboard");
+}
+
+// v38 ครั้งแรก + คำตอบ 9Q เสี่ยง (ข้อ 9 หรือระดับรุนแรง): ให้เห็นสายด่วนก่อนเข้าแชท
+function renderOnboardSafety() {
+  wrap(`
+    <h1>ก่อนไปคุยกันต่อ</h1>
+    ${hotlineBannerHtml("ขอบคุณที่ตอบตามจริงนะครับ คำตอบของคุณบอกว่าช่วงนี้คุณอาจกำลังแบกเรื่องหนักมาก ถ้าตอนนี้รู้สึกไม่ปลอดภัย โทรหาคนที่พร้อมช่วยได้เลย")}
+    <div class="card">
+      <p style="margin-top:0">ถ้าตอนนี้อยู่ในอันตราย โทร 1669 หรือบอกคนที่อยู่ใกล้ตัวทันที</p>
+      <p>ถ้ายังปลอดภัยอยู่ ไปคุยกับ PSYNEST ต่อได้เลย ผลแบบประเมินจะแสดงหลังคุยเสร็จ</p>
+      <a class="btn btn-block" href="#" data-nav="chat">ไปคุยกับแชทบอท</a>
+    </div>`);
 }
 
 function authCard(inner) {
@@ -617,7 +664,7 @@ async function renderAssessment() {
     const answeredCount = Object.keys(answers).length;
     wrap(`
       ${state.params.welcome ? `<div class="notice-box welcome-9q">${state.params.welcome === "first"
-        ? "👋 ยินดีต้อนรับ ก่อนเริ่มใช้ ลองทำแบบประเมินสั้นๆ 9 ข้อก่อนนะครับ ใช้เวลาประมาณ 2 นาที ทำเสร็จแล้วค่อยไปเลือกที่หน้าหลักว่าจะทำอะไรต่อ"
+        ? "👋 ยินดีต้อนรับ เริ่มใช้ครั้งแรกมี 3 ขั้น: ทำแบบประเมินสั้นๆ 9 ข้อ (ประมาณ 2 นาที) แล้วคุยกับ PSYNEST ต่อ เสร็จแล้วค่อยดูผล หลังจากนั้นเลือกใช้ส่วนไหนก็ได้ตามสบาย"
         : "👋 ยินดีต้อนรับกลับมา ครั้งล่าสุดที่ทำแบบประเมินผ่านมาเกิน 2 สัปดาห์แล้ว ลองทำอีกครั้งเพื่อดูว่าใจเราเปลี่ยนไปยังไง"}</div>` : ""}
       <h1>แบบประเมินโรคซึมเศร้า 9Q</h1>
       <p class="subtitle">เลือกคำตอบที่ตรงกับความรู้สึกของคุณในช่วง 2 สัปดาห์ที่ผ่านมามากที่สุด ทุกคำตอบเป็นความลับ</p>
@@ -645,7 +692,13 @@ async function renderAssessment() {
           const payload = { answers: Object.entries(answers).map(([question_no, option_value]) => ({ question_no: Number(question_no), option_value })) };
           const data = await api("POST", "/assessments", payload);
           showToast("🙏 ขอบคุณที่สละเวลาทำแบบประเมินนะคะ", 1000);
-          navigate("result", { id: data.assessment_id });
+          const ob = getOb();
+          if (ob && ob.stage === "assessment") {
+            // v38 ครั้งแรก: ไปแชทบอทต่อเลย ผลค่อยดูหลังคุยเสร็จ (เสี่ยง -> เห็นสายด่วนก่อน)
+            const risk = !!data.self_harm_risk_flag || data.severity_level === "severe";
+            setOb({ stage: "chat", assessment_id: data.assessment_id, risk, chatRisk: false });
+            navigate(risk ? "onboardsafety" : "chat");
+          } else navigate("result", { id: data.assessment_id });
         } catch (err) {
           const errorEl = app.querySelector("#form-error");
           errorEl.textContent = err.message;
@@ -670,6 +723,13 @@ async function renderResult() {
   wrap(`
     <h1>ผลการประเมินของคุณ</h1>
     <p class="subtitle">ทำเมื่อ ${fmtDate(data.completed_at, { dateStyle: "long", timeStyle: "short" })}</p>
+    ${state.params.afterChat ? `<div class="card first-summary">
+      <h2>สรุปการเริ่มใช้งานครั้งแรก</h2>
+      <p style="margin:0">ขอบคุณที่ทำแบบประเมินและ${state.params.sent ? `คุยกับ PSYNEST (${state.params.sent} ข้อความ) ` : "แวะมาที่หน้าแชท"}นะครับ
+        ${state.params.sent ? (state.params.topics && state.params.topics.length ? ` เรื่องที่คุยถึง: ${state.params.topics.map(escapeHtml).join(", ")}` : " ระบบยังจับไม่ได้ชัดว่าคุยเรื่องอะไร ไม่เป็นไรเลยครับ") : ""}
+        ${state.params.chatRisk ? " ระหว่างคุยมีบางข้อความที่ผมเป็นห่วง ถ้าตอนนี้รู้สึกไม่ปลอดภัย โทร 1323 ได้ตลอด 24 ชั่วโมง" : ""}
+        ผลด้านล่างมาจากแบบประเมิน 9Q เป็นการคัดกรองเบื้องต้นเท่านั้น ไม่ใช่การวินิจฉัย</p>
+    </div>${state.params.chatRisk && !data.self_harm_risk_flag ? hotlineBannerHtml("ระหว่างคุยมีข้อความที่น่าเป็นห่วง") : ""}` : ""}
 
     ${data.self_harm_risk_flag ? hotlineBannerHtml("คำตอบข้อ 9 ของคุณบ่งชี้ว่าคุณอาจกำลังมีความคิดทำร้ายตนเอง") : ""}
     ${actionCardsHtml(data.user_response && data.user_response.action_cards)}
@@ -863,8 +923,9 @@ function satisfactionCardHtml() {
 async function renderChat() {
   wrap(`<p class="subtitle">กำลังเริ่มบทสนทนา...</p>`);
   const conversation = await api("POST", "/chat/conversations");
+  const ob = getOb(); // v38 ครั้งแรก
   const messages = [{ message_id: "welcome", sender: "ai", content: "สวัสดีครับ ผมพร้อมรับฟังคุณอยู่ตรงนี้ วันนี้อยากเล่าอะไรให้ฟังบ้างไหมครับ?" }];
-  let showHotline = false;
+  let showHotline = !!(ob && ob.risk);
   const BUBBLE_DELAY_MS = 500; // หน่วงระหว่างกล่องข้อความของบอท (เดิม 700)
   let sending = false;
   let satisfactionPrompted = false; // ถามไปแล้วหรือยัง (ถามแค่ครั้งเดียวต่อบทสนทนา)
@@ -893,6 +954,10 @@ async function renderChat() {
     wrap(`
       <h1>แชทบอทรับฟัง</h1>
       <p class="subtitle">พื้นที่ปลอดภัยสำหรับระบายความรู้สึก</p>
+      ${ob ? `<div class="notice-box onboard-chat">
+        <p style="margin:0 0 0.6rem">👋 ขั้นสุดท้ายของการเริ่มใช้งาน: ลองเล่าให้ PSYNEST ฟังได้เลย เรื่องเล็กหรือใหญ่ก็ได้ พอพร้อมแล้วกด "จบการคุยและดูผล" เพื่อดูผลประเมินของคุณ</p>
+        <button class="btn" type="button" id="onboard-finish">จบการคุยและดูผล</button>
+      </div>` : ""}
       <div id="hotline-slot"></div>
       <div class="card">
         <div class="chat-window" id="chat-window"></div>
@@ -909,6 +974,13 @@ async function renderChat() {
     // กดปุ่มส่งแล้วโฟกัสไม่หลุดจากช่องพิมพ์ (คีย์บอร์ดมือถือไม่หุบ)
     sendBtn.addEventListener("mousedown", (e) => e.preventDefault());
     app.querySelector("#chat-form").addEventListener("submit", onSubmit);
+    const finishBtn = app.querySelector("#onboard-finish");
+    if (finishBtn) finishBtn.addEventListener("click", () => {
+      const cur = getOb() || ob;
+      const summary = { afterChat: true, risk: !!cur.risk, chatRisk: !!cur.chatRisk, sent: messages.filter((m) => m.sender === "user").length, topics: cur.topics || [] };
+      setOb(null); // จบขั้นตอนครั้งแรก -> หลังจากนี้ไปหน้าไหนก็ได้
+      navigate("result", { id: cur.assessment_id, ...summary });
+    });
     if (isDesktop) focusInput();
   }
 
@@ -979,7 +1051,15 @@ async function renderChat() {
       const t0 = performance.now();
       const data = await api("POST", `/chat/conversations/${conversation.conversation_id}/messages`, { content: text });
       console.log(`[jaidee] เซิร์ฟเวอร์ตอบใน ${Math.round(performance.now() - t0)} ms`);
-      showHotline = data.show_hotline_banner;
+      showHotline = data.show_hotline_banner || !!(ob && ob.risk);
+      if (ob) { // v38 ครั้งแรก: จำเรื่องที่คุยถึงและสัญญาณเสี่ยงไว้สรุปในหน้าผล
+        const cur = getOb();
+        if (cur) {
+          const topics = cur.topics || [];
+          if (data.topic_title && !topics.includes(data.topic_title)) topics.push(data.topic_title);
+          setOb({ ...cur, topics: topics.slice(0, 5), chatRisk: cur.chatRisk || !!data.show_hotline_banner });
+        }
+      }
       // คำตอบอาจมีหลายกล่อง: ทยอยโผล่ทีละกล่อง (หน่วงสั้นๆ) ให้เหมือนคนพิมพ์ส่งทีละข้อความ
       const aiMessages = data.ai_messages || [data.ai_message];
       // ปุ่ม action cards แสดงใต้กล่องสุดท้ายของคำตอบรอบนี้

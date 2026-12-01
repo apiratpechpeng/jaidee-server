@@ -563,7 +563,15 @@ def h_send_message(conn, user_id, params, body):
         "ai_messages": ai_messages,
         "analytics": output["analytics"],
         "user_response": output["user_response"],
+        "topic_title": _topic_title(a["detected_topic"]),  # v38 ใช้สรุปเรื่องที่คุยในหน้าผลครั้งแรก
     }
+
+
+def _topic_title(topic):
+    """ชื่อหัวข้อภาษาไทย (ไม่รู้จักหัวข้อ -> None ไม่โชว์ชื่อภาษาอังกฤษให้ผู้ใช้เห็น)"""
+    from .scenarios import title_for
+    t = title_for(topic) if topic else None
+    return t if t and t != topic and not t.startswith("เรื่องทั่วไป") else None
 
 
 # ระดับความพึงพอใจแบ่งเป็น 5 ช่วงคะแนน (จากทั้งหมด 0-10) ไม่ใช่ตัวเลขเป๊ะๆ ทีละแต้ม
