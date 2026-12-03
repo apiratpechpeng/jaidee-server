@@ -132,7 +132,26 @@ def get_index() -> _Index:
 
 def retrieve(text: str, topic: str | None = None, secondary: str | None = None, sentiment: str | None = None,
              intent: str | None = None, n: int = TOP_N) -> list[dict]:
-    """คืนแนวทางที่ใกล้ที่สุดไม่เกิน n อัน [{id, kind, topic, score, guide}] (เรียงคะแนนมากไปน้อย)"""
+    """คืนแนวทางที่ใกล้ที่สุดไม่เกิน n อัน [{id, kind, topic, score, guide}] (เรียงคะแนนมากไปน้อย)
+    v39: RAG_MODE=v39 (ค่าเริ่มต้น) ใช้ index ที่สร้างล่วงหน้า (rag_v39.py) ซึ่งคืนคำตอบที่อนุมัติแล้วด้วย / RAG_MODE=v38 ใช้แบบเดิม"""
+    if rag_mode() == "v39":
+        from . import rag_v39
+        return rag_v39.retrieve(text, topic, secondary, sentiment, intent, n)
+    return retrieve_v38(text, topic, secondary, sentiment, intent, n)
+
+
+def rag_mode() -> str:
+    """RAG_MODE=v38|v39 ถ้าไม่ได้ตั้ง: ตั้ง LLM_PROVIDER ไว้ -> v39, ไม่ได้ตั้งอะไรเลย (เช่น Render เดิม) -> v38 เหมือนเดิมทุกอย่าง"""
+    import os
+    m = os.environ.get("RAG_MODE", "").strip().lower()
+    if m in ("v38", "v39"):
+        return m
+    return "v39" if os.environ.get("LLM_PROVIDER", "").strip() else "v38"
+
+
+def retrieve_v38(text: str, topic: str | None = None, secondary: str | None = None, sentiment: str | None = None,
+                 intent: str | None = None, n: int = TOP_N) -> list[dict]:
+    """แบบ v38 เดิมทุกอย่าง (index สร้างตอนเรียกครั้งแรกจากไฟล์ .py)"""
     if sentiment == "crisis" or not (text or "").strip():
         return []
     allowed = {t for t in (topic, secondary) if t}

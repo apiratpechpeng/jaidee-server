@@ -41,6 +41,17 @@ def ai_mode() -> str:
     return "gemini" if _api_key() else "rule-based-fallback"
 
 
+def llm_provider() -> str:
+    """v39 LLM ที่ใช้กับแชท: gemini | ollama | none
+    ไม่ได้ตั้ง LLM_PROVIDER -> ทำแบบเดิม (มี GEMINI_API_KEY = gemini, ไม่มี = none)"""
+    p = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    if p not in ("gemini", "ollama", "none"):
+        p = "gemini" if _api_key() else "none"
+    if p == "gemini" and not _api_key():
+        p = "none"
+    return p
+
+
 def _call_gemini(system: str, contents: list[dict], max_tokens: int, temperature: float = 0.7, timeout: int = 30) -> str:
     # temperature สูง = คำตอบสุ่ม/หลากหลายขึ้น (เหมาะกับแชทที่อยากให้ฟังดูเป็นธรรมชาติ ไม่พูดซ้ำเดิม)
     # temperature ต่ำ = คำตอบนิ่ง/คาดเดาได้มากขึ้น (เหมาะกับงานที่ต้องการโครงสร้างแน่นอน เช่น การตอบเป็น JSON)
@@ -258,8 +269,11 @@ def reply_to_chat(history: list[dict], sentiment: str, safety: dict | None = Non
     ผลลัพธ์มีข้อมูลประกอบ (intent, topic, safety_blocked) ไว้ทำ analytics ด้วย"""
     _guard.blocked = False
     used_replies = {m["content"] for m in history if m["sender"] == "ai"}
+    prov = llm_provider()
+    v39 = rag_engine.rag_mode() == "v39"
     # ด่านที่ 3 ของการจับหัวข้อ: ส่งตัวช่วยของ Gemini ไปให้ chatbot ใช้ "เฉพาะตอนที่ keyword + NLP ไม่มั่นใจ"
-    classifier = classify_topic_with_gemini if _api_key() and sentiment != "crisis" else None
+    # v39: ใช้เฉพาะเส้นทางแบบ v38 (RAG_MODE=v38) ส่วน v39 ให้ RAG + LLM ช่วยเฉพาะตอนระบบกฎไม่มั่นใจแทน
+    classifier = classify_topic_with_gemini if prov == "gemini" and not v39 and sentiment != "crisis" else None
     draft = build_reply(history, sentiment, used_replies, classifier, safety)
     meta = {"layout": draft["layout"], "intent": draft["intent"], "topic": draft.get("topic"),
             "secondary_topic": draft.get("secondary_topic"), "confidence": draft.get("confidence"),
@@ -269,11 +283,18 @@ def reply_to_chat(history: list[dict], sentiment: str, safety: dict | None = Non
     def finish(out):
         out["safety_blocked"] = bool(getattr(_guard, "blocked", False))
         out["rag_refs"] = meta.get("rag_refs", [])  # v38 แนวทางที่ค้นได้ (ว่าง = ไม่ได้ส่งให้ Gemini หรือไม่มีที่ตรง)
+        out.setdefault("route", meta.get("route", "rule"))  # v39 ตอบจากทางไหน: rule / rag_select / fallback
+        out.setdefault("llm_ms", meta.get("llm_ms"))
         return out
 
     # v19 คำตอบจากคลังบทสนทนา / คุยเล่น / ถามเช็กคำกำกวม: ใช้ตามที่เขียนไว้ ไม่ให้ Gemini แต่งใหม่
-    if draft["is_crisis"] or draft.get("layout") == "dialogue" or not _api_key():
+    if draft["is_crisis"] or draft.get("layout") == "dialogue" or prov == "none":
         return finish(result)
+    if v39:  # v39 กฎก่อน แล้ว LLM ช่วยเลือกและเกลาเฉพาะตอนไม่มั่นใจ
+        from .select_adapt import reply as v39_reply
+        return finish(v39_reply(history, draft, sentiment, meta, result, prov))
+    if prov != "gemini":
+        return finish(result)  # เส้นทางแบบ v38 รองรับแค่ Gemini
     # v38 RAG: ค้นแนวทาง 3 อันดับ (เฉพาะคำตอบที่จะส่งให้ Gemini ภาวะวิกฤตไม่มาถึงตรงนี้)
     draft["rag_refs"] = _rag_refs(history, draft, sentiment)
     meta["rag_refs"] = [r["id"] for r in draft["rag_refs"]]

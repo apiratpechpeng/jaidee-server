@@ -547,13 +547,15 @@ def h_send_message(conn, user_id, params, body):
             "crisis_source": a.get("crisis_source"), "reply_kind": crisis.get("reply_kind"), "age_group": a.get("age_group"),
             "age_band": _age_band(conn, user_id), "cards": [c["type"] + ":" + str(c.get("contact_number") or "") for c in output["user_response"]["action_cards"]],
             "model_name": reply.get("model_name"), "chatbot_build": CHATBOT_BUILD, "created_at": now_iso(),
+            # v39 ตอบจากทางไหน (rule / rag_select / fallback) ใช้เอกสารไหนในคลัง และ LLM ใช้เวลาเท่าไร
+            "route": reply.get("route"), "rag_refs": reply.get("rag_refs"), "llm_ms": reply.get("llm_ms"),
         })
     t_end = time.perf_counter()
     # v17 จับเวลาแต่ละขั้น ถ้ารู้สึกว่าช้า ดูบรรทัดนี้ใน terminal ว่าช้าที่ขั้นไหน
     print(f"⏱️ ใช้เวลา {(t_end - t_start) * 1000:.0f} ms (ตรวจวิกฤต {(t_assess - t_start) * 1000:.0f} | "
           f"เตรียมคำตอบ{'+Gemini' if reply.get('model_name', '').endswith('gemini') or gemini_check else ''} "
           f"{(t_reply - t_assess) * 1000:.0f} | บันทึก {(t_end - t_reply) * 1000:.0f})")
-    print(f"💬 ตอบ {len(ai_messages)} กล่อง รูปแบบ={reply.get('layout', '-')} ({reply['model_name']}) "
+    print(f"💬 ตอบ {len(ai_messages)} กล่อง รูปแบบ={reply.get('layout', '-')} ({reply['model_name']}, ทาง={reply.get('route', 'rule')}) "
           f"| intent={a['detected_intent']} crisis={a['crisis_level']} ปุ่ม={[c['type'] for c in output['user_response']['action_cards']]}")
 
     return {

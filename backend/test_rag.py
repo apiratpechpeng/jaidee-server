@@ -5,6 +5,9 @@ import time
 
 from . import ai, rag_engine
 
+# v39: ชุดนี้ทดสอบเส้นทางแบบ v38 (RAG_MODE=v38) ตามเดิมทุกข้อ ส่วน v39 อยู่ท้ายไฟล์ (test_rag_v39)
+os.environ["RAG_MODE"] = "v38"
+os.environ.pop("LLM_PROVIDER", None)
 ok = True
 
 
