@@ -314,7 +314,7 @@ FEELINGS = [
     ("สับสน", r"สับสน|แปลกๆ|ตีกัน|บอกไม่ถูก"),
     ("เบื่อ", r"เบื่อ|เซ็ง"),
     ("เครียด", r"เครียด|กดดัน"),
-    ("เหนื่อย", r"เหนื่อย|หมดแรง|ล้า|หมดพลัง"),
+    ("เหนื่อย", r"เหนื่อย|หมดแรง|(?:^|(?<=[^กหค])|(?<=สึก))ล้า(?![งน])|หมดพลัง"),  # v41 "ล้า" ไม่นับใน กล้า/เหล้า/คล้าย/ล้าง/ล้าน
 ]
 _AREA_RES = [(k, re.compile(p)) for k, p in AREAS]
 _FEEL_RES = [(k, re.compile(p)) for k, p in FEELINGS]
@@ -352,6 +352,7 @@ GENERIC_TAILS = re.compile(r"(ฟังแล้วรู้สึกได้�
 OFFER_BUBBLE = re.compile(r"ถ้าอยากได้แนวทาง|อยากลองคิดทางออกด้วยกันไหม|ช่วยคิดทางเลือก")
 # ผู้ใช้ขอความช่วยเหลือเอง -> เสนอทางออกได้ตามปกติ
 ASK_HELP = re.compile(r"แนะนำ|ทางออก|ทางแก้|แนวทาง|วิธี|ช่วยคิด|ทำ(ยัง)?ไง(ดี|ได้)|จะทำไง|ควรทำ|ช่วย(หน่อย|ด้วย|ที)|ทำไงต่อ")
+AREA_ONLY_MAX = 30  # v41 ข้อความที่ยาวกว่านี้เล่าเรื่องไปแล้ว ("เค้าเป็นเพื่อนสนิทสุด แต่ตอนนี้ไม่กล้าไว้ใจใคร") ไม่ต้องถามว่า "เรื่องเพื่อนเป็นยังไงบ้าง"
 SUBSTANTIAL = 15  # ข้อความผู้ใช้ที่มีเนื้อเรื่อง (ไม่นับคำเสริม/คำกว้างๆ) ยาวเท่านี้ขึ้นไป = เล่าเรื่องแล้ว
 
 
@@ -362,6 +363,14 @@ def _content_len(t: str) -> int:
 def _story_len(t: str) -> int:
     """ความยาวของ "เนื้อเรื่อง" (ตัดคำเสริมและคำกว้างๆ ออก) ใช้นับว่าผู้ใช้เล่าเรื่องจริงจังมาแล้วกี่ข้อความ"""
     return len(VAGUE_WORDS.sub("", LEFTOVER_FILLER.sub("", t)))
+
+
+def _story_len_no_area(t: str) -> int:
+    """v41 ความยาวเนื้อเรื่องที่ไม่นับชื่อเรื่อง (เพื่อน/ที่บ้าน/สัตว์เลี้ยง) = ผู้ใช้เล่าอะไรมากกว่าแค่บอกว่าเป็นเรื่องอะไร"""
+    core = LEFTOVER_FILLER.sub("", t)
+    for _, r in _AREA_RES:
+        core = r.sub("", core)
+    return len(VAGUE_WORDS.sub("", core))
 
 
 def is_vague(t: str) -> bool:
@@ -415,7 +424,7 @@ def deepen(history: list[dict], intent: str, parts: list[str], used_text: str) -
         return out
     if ASK_HELP.search(t):
         return parts
-    if generic and area and len(users) >= 2 and not any(_key(s) in used_text for s in BANK["topic_open:" + area]):
+    if generic and area and len(users) >= 2 and _story_len_no_area(t) < AREA_ONLY_MAX and not any(_key(s) in used_text for s in BANK["topic_open:" + area]):
         # v34 ผู้ใช้เพิ่งเอ่ยชื่อเรื่อง ("มันเป็นเรื่องเกี่ยวกับสัตว์เลี้ยงน่ะ") แต่ระบบเดิมทวนคำ + ถามเรื่องอื่น -> ชวนเล่าเรื่องนั้นตรงๆ
         first = _pick(BANK["reflect_feeling:" + feel], used_text) if feel else _pick(BANK["validate"], used_text)
         return [first, _pick(BANK["topic_open:" + area], used_text + "\n" + first)]
@@ -485,7 +494,7 @@ LOW_ENERGY_LEN = 15  # ข้อความผู้ใช้ (ตัดช่�
 def _low_energy(users: list[str]) -> bool:
     last2 = users[-2:]
     return len(last2) == 2 and all(len(u) <= LOW_ENERGY_LEN for u in last2) and bool(
-        re.search(r"เหนื่อย|ล้า|หมดแรง|ง่วง|ไม่รู้|เซ็ง", " ".join(last2)))
+        re.search(r"เหนื่อย|(?:^|(?<=[^กหค])|(?<=สึก))ล้า(?![งน])|หมดแรง|ง่วง|ไม่รู้|เซ็ง", " ".join(last2)))
 
 
 HOLD_MOMENTS = {"be_quiet", "bot_ack", "hesitate_small", "almost_tell", "just_listen", "fake_empathy", "why_ask", "privacy", "correction", "hesitate_burden", "hesitate_shame", "cant_explain"}

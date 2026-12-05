@@ -44,7 +44,7 @@ LAYOUT_LIMITS = {
     "one_long": (1, MAX_LONG_CHARS),
 }
 # เลขเวอร์ชันของแชทบอท ใช้ตรวจว่าเครื่องเรารันโค้ดชุดล่าสุดจริง (ขึ้นในเทอร์มินัลตอนเปิดเซิร์ฟเวอร์ และใน /api/health)
-CHATBOT_BUILD = "v39-hybrid"
+CHATBOT_BUILD = "v42-hybrid"
 
 # ---------------------------------------------------------------------
 # คลังความรู้ต่อหัวข้อ
@@ -1690,6 +1690,8 @@ def _detect_core(history: list[dict], classifier=None, use_nlp: bool = True, _pr
         except Exception as err:  # Gemini พังก็ไม่เป็นไร ใช้ผลจากในเครื่องต่อ
             print(f"Gemini จับหัวข้อไม่สำเร็จ ใช้ผลจากในเครื่อง: {err}")
             picked = None
+        if picked == "none" and not prev_topic and getattr(classifier, "none_unsure", None) and classifier.none_unsure(last_text):
+            picked = None  # v41 (เฉพาะตัวช่วยเลือกหัวข้อ LLM_PROVIDER) ข้อความสั้นๆ ให้ระบบกฎตัดสินเองต่อ
         if picked == "none":
             return {**info, "topic": prev_topic, "source": "gemini"}  # ไม่ใช่เรื่องใหม่ -> คุยเรื่องเดิมต่อ (ถ้ามี)
         if picked in KNOWLEDGE:

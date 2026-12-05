@@ -274,6 +274,9 @@ def reply_to_chat(history: list[dict], sentiment: str, safety: dict | None = Non
     # ด่านที่ 3 ของการจับหัวข้อ: ส่งตัวช่วยของ Gemini ไปให้ chatbot ใช้ "เฉพาะตอนที่ keyword + NLP ไม่มั่นใจ"
     # v39: ใช้เฉพาะเส้นทางแบบ v38 (RAG_MODE=v38) ส่วน v39 ให้ RAG + LLM ช่วยเฉพาะตอนระบบกฎไม่มั่นใจแทน
     classifier = classify_topic_with_gemini if prov == "gemini" and not v39 and sentiment != "crisis" else None
+    if v39 and prov in ("gemini", "ollama") and sentiment != "crisis" and os.environ.get("LLM_TOPIC", "1") != "0":
+        from .select_adapt import topic_classifier
+        classifier = topic_classifier(prov)  # v40: LLM ช่วยเลือกหัวข้อ (จากรายการที่มีเท่านั้น) เฉพาะตอน keyword + NLP ไม่มั่นใจ
     draft = build_reply(history, sentiment, used_replies, classifier, safety)
     meta = {"layout": draft["layout"], "intent": draft["intent"], "topic": draft.get("topic"),
             "secondary_topic": draft.get("secondary_topic"), "confidence": draft.get("confidence"),
@@ -362,6 +365,40 @@ def classify_topic_with_gemini(history: list[dict], candidates: list[str], prev_
     _TOPIC_CACHE[key] = picked
     if len(_TOPIC_CACHE) > 500:
         _TOPIC_CACHE.clear()
+    return picked
+
+
+def topic_prompt(history: list[dict], candidates: list[str], prev_topic: str | None) -> tuple[str, str]:
+    """v40 prompt เลือกหัวข้อแบบเดียวกับ classify_topic_with_gemini แต่ใช้กับ LLM ตัวไหนก็ได้ และตัดข้อมูลส่วนตัวก่อนส่ง"""
+    from .privacy import scrub
+    user_msgs = [scrub(m["content"]) for m in history if m["sender"] == "user"][-4:]
+    topic_list = "\n".join(f"- {t}: {title_for(t)}" for t in KNOWLEDGE)
+    system = (
+        "คุณเป็นตัวจัดหมวดหมู่ข้อความภาษาไทย หน้าที่เดียวคือเลือกหัวข้อปัญหาที่ตรงกับเรื่องที่ผู้ใช้เล่ามากที่สุด\n"
+        "ให้ความสำคัญกับข้อความล่าสุดของผู้ใช้มากที่สุด ข้อความก่อนหน้าใช้เป็นบริบท ผู้ใช้อาจพิมพ์ผิด ใช้สแลง หรือพูดอ้อม\n"
+        "ถ้าข้อความล่าสุดสั้น คลุมเครือ หรือเป็นการพูดต่อเรื่องเดิม (เช่น 'ลองแล้วก็ยังเฉยๆ' 'แล้วทำไงดี') ให้ตอบหัวข้อที่กำลังคุยอยู่เดิม "
+        "เปลี่ยนหัวข้อก็ต่อเมื่อข้อความล่าสุดเล่าเรื่องใหม่ที่ชัดเจน\n"
+        "ถ้าผู้ใช้ปฏิเสธเรื่องใด (เช่น 'ไม่ได้โกรธ') ห้ามเลือกหัวข้อนั้น\n"
+        "ถ้าข้อความมีทั้งเรื่องหน้าฉาก (เช่น โครงงาน สอบ) และต้นตอที่เป็นคน (เช่น พ่อแม่คาดหวัง เพื่อนเปรียบเทียบ) ให้เลือกหัวข้อของต้นตอ\n"
+        "ถ้าไม่ใช่ปัญหาใดในรายการ (เช่น ทักทาย คุยเล่น) หรือไม่แน่ใจจริงๆ ให้ตอบ none\n"
+        'ตอบเป็น JSON เท่านั้น เช่น {"topic": "sleep"} หรือ {"topic": "none"}\n\n'
+        f"รายการหัวข้อ (ชื่อหัวข้อ: ความหมาย)\n{topic_list}"
+    )
+    convo = "\n".join(f"ข้อความที่ {i + 1}: {t}" for i, t in enumerate(user_msgs))
+    prompt = (f"ข้อความของผู้ใช้ (ข้อความสุดท้ายคือล่าสุด)\n{convo}\n\n"
+              f"หัวข้อที่กำลังคุยอยู่ก่อนหน้านี้: {prev_topic or 'ยังไม่มี'}\n"
+              f"ระบบคาดว่าน่าจะเป็นหนึ่งในหัวข้อ: {', '.join(candidates)} (แต่เลือกหัวข้ออื่นในรายการได้ถ้าตรงกว่า)")
+    return system, prompt
+
+
+def parse_topic(out) -> str | None:
+    """รับ dict หรือข้อความจาก LLM คืนชื่อหัวข้อที่มีจริง / "none" / None"""
+    picked = out.get("topic") if isinstance(out, dict) else None
+    if picked is None and isinstance(out, str):
+        m = re.search(r'"topic"\s*:\s*"([a-z_]+)"', out)
+        picked = m.group(1) if m else None
+    if picked != "none" and picked not in KNOWLEDGE:
+        return None
     return picked
 
 

@@ -200,6 +200,25 @@ def retrieve(text: str, topic: str | None = None, secondary: str | None = None, 
     return [_ref(doc, s, advice) for s, doc in out[:n]]
 
 
+def topic_pool(text: str, topic: str | None, intent: str | None = None, n: int = 3) -> list[dict]:
+    """v41 ใช้เมื่อระบบกฎมั่นใจหัวข้อ แต่ retrieve ไม่เจอเอกสารที่คะแนนผ่านเกณฑ์:
+    คืนคำตอบที่อนุมัติแล้วของ "หัวข้อเดียวกัน" เรียงตามความคล้าย (ต่ำกว่าเกณฑ์ก็ได้ เพราะหัวข้อถูกแน่แล้ว ให้ LLM เลือกเอง)
+    ไม่คืนอะไรถ้าใกล้วิกฤต ไม่มีหัวข้อ หรือไม่มี index"""
+    idx = index()
+    if not topic or not idx or not (text or "").strip():
+        return []
+    hits = search(text)
+    if hits and (hits[0][1] in idx.route_docs or any(d in idx.route_docs and s >= ROUTE_BLOCK for s, d, _ in hits)):
+        return []  # ข้อความคล้ายตัวอย่างวิกฤตที่สุด -> ไม่ให้ LLM แตะ (เข้มกว่า retrieve เพราะ pool ไม่มีเกณฑ์คะแนน)
+    advice = intent == "advice"
+    score = {d: s for s, d, _ in hits}
+    pool = [(score.get(i, 0.0), i) for i, doc in enumerate(idx.docs)
+            if doc["use"] == "index" and doc["topic"] == topic and doc["kind"] != "fewshot"
+            and (doc["intent"] != "advice" or advice)]
+    pool.sort(key=lambda x: (-x[0], x[1]))
+    return [_ref(idx.docs[i], s, advice) for s, i in pool[:n]]
+
+
 def _ref(doc: dict, score: float, advice: bool) -> dict:
     parts = [p for p in doc["reply_parts"] if p]
     opts = list(doc["options"]) if advice else []

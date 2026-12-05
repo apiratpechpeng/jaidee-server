@@ -73,15 +73,33 @@ def _gemini_retry():
     real = ai._call_gemini
 
     def wrapped(*a, **kw):
+        if GEMINI_DAILY_OUT[0]:
+            GEMINI_FAILS[0] += 1
+            raise RuntimeError("โควตารายวันของ Gemini หมดแล้ว (ไม่ลองซ้ำ)")
         for i in range(6):
             try:
                 return real(*a, **kw)
             except Exception as err:  # noqa: BLE001
+                msg = str(err)
+                if hasattr(err, "read"):  # HTTPError: เหตุผลจริง (เช่น โควตารายวัน) อยู่ในเนื้อหาที่ Google ส่งกลับ
+                    try:
+                        msg += " " + err.read().decode("utf-8", "ignore")
+                    except Exception:  # noqa: BLE001
+                        pass
+                if "per day" in msg.lower() or "perday" in msg.lower():
+                    # v41 โควตารายวันหมด: ลองซ้ำไปก็ไม่มีประโยชน์ (v40 รอเป็นชั่วโมง) -> หยุดเรียก Gemini ทันที แล้วนับไว้ในรายงาน
+                    GEMINI_DAILY_OUT[0] = True
+                    GEMINI_FAILS[0] += 1
+                    print("Gemini: โควตารายวันหมด ข้อความที่เหลือจะใช้ระบบกฎ (นับเป็น gemini_fails)")
+                    raise
                 if i == 5 or not any(x in str(err) for x in ("503", "429", "timed out", "500")):
                     GEMINI_FAILS[0] += 1
                     raise
                 time.sleep(15 * (i + 1))
     ai._call_gemini = wrapped
+
+
+GEMINI_DAILY_OUT = [False]
 
 
 def rss_mb() -> float:
@@ -144,7 +162,7 @@ class Conv:
                 "is_crisis": s == "crisis", "intent": r.get("intent"), "topic": r.get("topic"),
                 "topic_source": r.get("topic_source"), "model": r.get("model_name"), "route": r.get("route", "rule"),
                 "rag_refs": r.get("rag_refs", []), "layout": r.get("layout"), "llm_ms": r.get("llm_ms"),
-                "fallback_reason": r.get("fallback_reason")}
+                "fallback_reason": r.get("fallback_reason"), "conf_reason": r.get("conf_reason"), "polish": r.get("polish"), "choice": r.get("choice")}
 
 
 def _generic_lines() -> set[str]:
