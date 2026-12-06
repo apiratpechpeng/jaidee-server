@@ -29,15 +29,52 @@ from .scoring import SEVERITY_LABEL_TH
 GEMINI_URL_TEMPLATE = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
+ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+
+
+def _claude_key() -> str:
+    return os.environ.get("ANTHROPIC_API_KEY", "").strip()
+
+
+def _use_claude() -> bool:
+    """Claude: ตั้ง LLM_PROVIDER=claude และมี ANTHROPIC_API_KEY -> ทุกจุดที่เคยเรียก Gemini จะเรียก Claude แทน"""
+    return os.environ.get("LLM_PROVIDER", "").strip().lower() == "claude" and bool(_claude_key())
+
+
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+
+def _openrouter_key() -> str:
+    return os.environ.get("OPENROUTER_API_KEY", "").strip()
+
+
+def _use_openrouter() -> bool:
+    """OpenRouter: ตั้ง LLM_PROVIDER=openrouter และมี OPENROUTER_API_KEY -> ทุกจุดที่เคยเรียก Gemini จะเรียก OpenRouter แทน"""
+    return os.environ.get("LLM_PROVIDER", "").strip().lower() == "openrouter" and bool(_openrouter_key())
+
+
 def _api_key() -> str:
+    # คืนคีย์ของ LLM บนคลาวด์ที่ใช้อยู่ (ใช้เช็กว่า "มี LLM ไหม" ในหลายจุด)
+    if _use_claude():
+        return _claude_key()
+    if _use_openrouter():
+        return _openrouter_key()
     return os.environ.get("GEMINI_API_KEY", "").strip()
 
 
 def _model() -> str:
+    if _use_claude():
+        return os.environ.get("CLAUDE_MODEL", "claude-haiku-5-5")
+    if _use_openrouter():
+        return os.environ.get("OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
     return os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
 
 
 def ai_mode() -> str:
+    if _use_claude():
+        return "claude"
+    if _use_openrouter():
+        return "openrouter"
     return "gemini" if _api_key() else "rule-based-fallback"
 
 
@@ -45,6 +82,10 @@ def llm_provider() -> str:
     """v39 LLM ที่ใช้กับแชท: gemini | ollama | none
     ไม่ได้ตั้ง LLM_PROVIDER -> ทำแบบเดิม (มี GEMINI_API_KEY = gemini, ไม่มี = none)"""
     p = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    if p == "claude":
+        return "claude" if _use_claude() else "none"
+    if p == "openrouter":
+        return "openrouter" if _use_openrouter() else "none"
     if p not in ("gemini", "ollama", "none"):
         p = "gemini" if _api_key() else "none"
     if p == "gemini" and not _api_key():
@@ -52,7 +93,104 @@ def llm_provider() -> str:
     return p
 
 
+def _to_chat_messages(contents: list[dict]) -> list[dict]:
+    """แปลง contents แบบ Gemini -> messages แบบ user/assistant (ตัดข้อมูลส่วนตัว รวมข้อความ role เดียวกันที่ติดกัน)"""
+    messages: list[dict] = []
+    for c in contents:
+        role = "assistant" if c.get("role") == "model" else "user"
+        text = scrub("".join(p.get("text", "") for p in c.get("parts", [])))
+        if not text.strip():
+            continue
+        if messages and messages[-1]["role"] == role:
+            messages[-1]["content"] += "\n" + text
+        else:
+            messages.append({"role": role, "content": text})
+    if not messages or messages[0]["role"] != "user":
+        messages.insert(0, {"role": "user", "content": "(เริ่มบทสนทนา)"})
+    return messages
+
+
+def _call_openrouter(system: str, contents: list[dict], max_tokens: int, temperature: float = 0.7, timeout: int = 30) -> str:
+    """เรียก OpenRouter (รูปแบบเดียวกับ OpenAI chat completions) ด้วย urllib ล้วน"""
+    messages = [{"role": "system", "content": system}] + _to_chat_messages(contents)
+    body = {"model": _model(), "max_tokens": max_tokens, "temperature": temperature, "messages": messages}
+    req = urllib.request.Request(
+        OPENROUTER_URL,
+        data=json.dumps(body).encode("utf-8"),
+        method="POST",
+        headers={
+            "content-type": "application/json",
+            "authorization": f"Bearer {_openrouter_key()}",
+            "x-title": "Jaidee",  # ชื่อแอปที่จะเห็นในหน้า Activity ของ OpenRouter
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if "error" in data:
+        raise RuntimeError(f"OpenRouter error: {data['error']}")
+    choice = data["choices"][0]
+    text = choice.get("message", {}).get("content") or ""
+    if choice.get("finish_reason") == "length":
+        print("คำเตือน: OpenRouter ตอบถูกตัดเพราะ max_tokens หมด — ลองเพิ่มค่า max_tokens")
+        cut = max(text.rfind(c) for c in ("?", "!", "ๆ ", "\n", " ", "ะ", "นะ"))
+        if cut > len(text) * 0.5:
+            text = text[: cut + 1]
+    return text
+
+
+def _call_claude(system: str, contents: list[dict], max_tokens: int, temperature: float = 0.7, timeout: int = 30) -> str:
+    """เรียก Claude (Anthropic Messages API) ด้วย urllib ล้วน รับ contents รูปแบบเดียวกับ Gemini แล้วแปลงให้"""
+    messages: list[dict] = []
+    for c in contents:
+        role = "assistant" if c.get("role") == "model" else "user"
+        text = scrub("".join(p.get("text", "") for p in c.get("parts", [])))  # ตัดข้อมูลส่วนตัวเหมือนฝั่ง Gemini
+        if not text.strip():
+            continue
+        if messages and messages[-1]["role"] == role:  # Claude ต้องสลับ user/assistant -> รวมข้อความที่ติดกัน
+            messages[-1]["content"] += "\n" + text
+        else:
+            messages.append({"role": role, "content": text})
+    if not messages or messages[0]["role"] != "user":  # Claude ต้องเริ่มด้วยข้อความของผู้ใช้
+        messages.insert(0, {"role": "user", "content": "(เริ่มบทสนทนา)"})
+
+    def send(with_temperature: bool) -> dict:
+        body = {"model": _model(), "max_tokens": max_tokens, "system": system, "messages": messages}
+        if with_temperature:
+            body["temperature"] = temperature
+        req = urllib.request.Request(
+            ANTHROPIC_URL,
+            data=json.dumps(body).encode("utf-8"),
+            method="POST",
+            headers={
+                "content-type": "application/json",
+                "x-api-key": _claude_key(),
+                "anthropic-version": "2023-06-01",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    try:
+        body = send(True)
+    except urllib.error.HTTPError as err:
+        if err.code != 400:
+            raise
+        body = send(False)  # บางโมเดลไม่รับ temperature -> ลองใหม่โดยไม่ส่ง
+
+    text = "".join(b.get("text", "") for b in body.get("content", []) if b.get("type") == "text")
+    if body.get("stop_reason") == "max_tokens":
+        print("คำเตือน: Claude ตอบถูกตัดเพราะ max_tokens หมด — ลองเพิ่มค่า max_tokens")
+        cut = max(text.rfind(c) for c in ("?", "!", "ๆ ", "\n", " ", "ะ", "นะ"))
+        if cut > len(text) * 0.5:
+            text = text[: cut + 1]
+    return text
+
+
 def _call_gemini(system: str, contents: list[dict], max_tokens: int, temperature: float = 0.7, timeout: int = 30) -> str:
+    if _use_claude():  # ตั้ง LLM_PROVIDER=claude -> ส่งไป Claude แทน (ฟังก์ชันอื่นไม่ต้องแก้)
+        return _call_claude(system, contents, max_tokens, temperature, timeout)
+    if _use_openrouter():  # ตั้ง LLM_PROVIDER=openrouter -> ส่งไป OpenRouter แทน
+        return _call_openrouter(system, contents, max_tokens, temperature, timeout)
     # temperature สูง = คำตอบสุ่ม/หลากหลายขึ้น (เหมาะกับแชทที่อยากให้ฟังดูเป็นธรรมชาติ ไม่พูดซ้ำเดิม)
     # temperature ต่ำ = คำตอบนิ่ง/คาดเดาได้มากขึ้น (เหมาะกับงานที่ต้องการโครงสร้างแน่นอน เช่น การตอบเป็น JSON)
     # topP/topK ช่วยจำกัดขอบเขตคำที่โมเดลจะสุ่มเลือกต่อไป ไม่ให้หลุดจนคำตอบแปลกเกินไป
@@ -161,7 +299,7 @@ def _analyze_with_gemini(answers, total_score, severity_level, self_harm_risk_fl
         "risk_probability": prob,
         "summary_text": summary,
         "recommendation_text": reco,
-        "model_name": "gemini",
+        "model_name": ai_mode(),
         "model_version": _model(),
     }
 
@@ -273,8 +411,12 @@ def reply_to_chat(history: list[dict], sentiment: str, safety: dict | None = Non
     v39 = rag_engine.rag_mode() == "v39"
     # ด่านที่ 3 ของการจับหัวข้อ: ส่งตัวช่วยของ Gemini ไปให้ chatbot ใช้ "เฉพาะตอนที่ keyword + NLP ไม่มั่นใจ"
     # v39: ใช้เฉพาะเส้นทางแบบ v38 (RAG_MODE=v38) ส่วน v39 ให้ RAG + LLM ช่วยเฉพาะตอนระบบกฎไม่มั่นใจแทน
-    classifier = classify_topic_with_gemini if prov == "gemini" and not v39 and sentiment != "crisis" else None
-    if v39 and prov in ("gemini", "ollama") and sentiment != "crisis" and os.environ.get("LLM_TOPIC", "1") != "0":
+    classifier = classify_topic_with_gemini if prov in ("gemini", "claude", "openrouter") and not v39 and sentiment != "crisis" else None
+    from . import understand
+    v47 = understand.enabled(prov)
+    if v47:
+        classifier = None  # v47 การเรียก LLM ครั้งเดียวเลือกหัวข้อให้ด้วย ไม่ต้องเรียกแยกอีกรอบ
+    elif v39 and prov in ("gemini", "claude", "openrouter", "ollama") and sentiment != "crisis" and os.environ.get("LLM_TOPIC", "1") != "0":
         from .select_adapt import topic_classifier
         classifier = topic_classifier(prov)  # v40: LLM ช่วยเลือกหัวข้อ (จากรายการที่มีเท่านั้น) เฉพาะตอน keyword + NLP ไม่มั่นใจ
     draft = build_reply(history, sentiment, used_replies, classifier, safety)
@@ -290,13 +432,34 @@ def reply_to_chat(history: list[dict], sentiment: str, safety: dict | None = Non
         out.setdefault("llm_ms", meta.get("llm_ms"))
         return out
 
+    # v43 ข้อความตรงกับสถานการณ์ในคลังบทให้คำปรึกษา 10 หัวข้อ -> ใช้คำตอบที่ผู้พัฒนาเขียนไว้ตามที่เขียน (ไม่ส่งให้ LLM แต่งใหม่)
+    if not draft["is_crisis"]:
+        try:
+            from . import counsel
+            c = counsel.reply(history, draft) if counsel.active(llm_provider()) else None
+        except Exception as err:  # noqa: BLE001  คลังมีปัญหา -> ระบบเดิมตอบ
+            print(f"คลังบทให้คำปรึกษาใช้ไม่ได้: {type(err).__name__}: {err}")
+            c = None
+        if c:
+            meta.update(route="counsel", counsel_id=c["counsel_id"], counsel_stage=c["counsel_stage"],
+                        counsel_score=c["counsel_score"], counsel_how=c["counsel_how"])
+            item = counsel.ITEMS[c["counsel_id"]]
+            if draft.get("topic") is None or (draft.get("confidence") or 0) < 0.5:
+                meta.update(topic=item["topic"], topic_source="counsel")  # ระบบกฎไม่แน่ใจหัวข้อ แต่คลังจับสถานการณ์ได้
+            return finish({**result, **meta, "reply_text": "\n\n".join(c["parts"]), "reply_parts": c["parts"],
+                           "model_name": "counsel-bank", "model_version": "v43"})
+    # v47 เข้าใจเรื่อง (แยกประเด็น) + เขียนคำตอบ ในการเรียก LLM ครั้งเดียว (วิกฤต/ทักทาย/ขอบคุณ ไม่ส่ง)
+    if v47 and understand.should_use(draft, history):
+        got = understand.reply(history, draft, sentiment, meta, result, prov)
+        if got:
+            return finish(got)
     # v19 คำตอบจากคลังบทสนทนา / คุยเล่น / ถามเช็กคำกำกวม: ใช้ตามที่เขียนไว้ ไม่ให้ Gemini แต่งใหม่
     if draft["is_crisis"] or draft.get("layout") == "dialogue" or prov == "none":
         return finish(result)
     if v39:  # v39 กฎก่อน แล้ว LLM ช่วยเลือกและเกลาเฉพาะตอนไม่มั่นใจ
         from .select_adapt import reply as v39_reply
         return finish(v39_reply(history, draft, sentiment, meta, result, prov))
-    if prov != "gemini":
+    if prov not in ("gemini", "claude", "openrouter"):
         return finish(result)  # เส้นทางแบบ v38 รองรับแค่ Gemini
     # v38 RAG: ค้นแนวทาง 3 อันดับ (เฉพาะคำตอบที่จะส่งให้ Gemini ภาวะวิกฤตไม่มาถึงตรงนี้)
     draft["rag_refs"] = _rag_refs(history, draft, sentiment)

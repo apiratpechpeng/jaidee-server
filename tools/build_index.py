@@ -89,25 +89,43 @@ def slim(d: dict) -> dict:
         {"examples": d["user"][:2]}
 
 
-def build_embeddings(keys, prov, batch=32):
+def _old_vectors(safe: str, old_keys=None) -> dict:
+    """v43 เวกเตอร์ของรอบก่อน {ประโยค: เวกเตอร์} (คืนค่าจาก int8 กลับเป็น float) ใช้ซ้ำกับประโยคที่ไม่ได้เปลี่ยน"""
+    meta_p, i8_p = DATA / f"emb_{safe}.json", DATA / f"emb_{safe}.i8"
+    if not (meta_p.exists() and i8_p.exists()):
+        return {}
+    meta = json.loads(meta_p.read_text(encoding="utf-8"))
+    keys = meta.get("keys") or old_keys
+    if not keys or len(keys) != meta["n"] or _keys_sha(keys) != meta.get("keys_sha"):
+        return {}  # ไฟล์รุ่นเก่าที่ไม่ได้เก็บประโยคไว้ (หรือไม่ตรงกัน) -> คำนวณใหม่ทั้งหมด
+    q, dim = array.array("b"), meta["dim"]
+    q.frombytes(i8_p.read_bytes())
+    return {k: [x * meta["scales"][i] for x in q[i * dim:(i + 1) * dim]] for i, k in enumerate(keys)}
+
+
+def build_embeddings(keys, prov, batch=32, old_keys=None):
     os.environ["EMBED_PROVIDER"] = prov
     mid = embedder.model_id(prov)
-    vecs = []
+    safe = re.sub(r"[^a-zA-Z0-9]+", "_", mid)
+    old = _old_vectors(safe, old_keys)
+    todo = [k for k in dict.fromkeys(keys) if k not in old]
+    print(f"  ใช้เวกเตอร์เดิมซ้ำ {len(keys) - len(todo)} ประโยค, ต้องคำนวณใหม่ {len(todo)}", flush=True)
+    got = {}
     t0 = time.time()
-    for i in range(0, len(keys), batch):
-        vecs += embedder.embed(keys[i:i + batch], prov, timeout=300, task="document")
+    for i in range(0, len(todo), batch):
+        got.update(zip(todo[i:i + batch], embedder.embed(todo[i:i + batch], prov, timeout=300, task="document")))
         if (i // batch) % 20 == 0:
-            print(f"  เวกเตอร์ {len(vecs)}/{len(keys)} ({time.time() - t0:.0f} วินาที)", flush=True)
+            print(f"  เวกเตอร์ {len(got)}/{len(todo)} ({time.time() - t0:.0f} วินาที)", flush=True)
+    vecs = [got[k] if k in got else old[k] for k in keys]
     dim = len(vecs[0])
     scales, q = array.array("f"), array.array("b")
     for v in vecs:
         s = max(abs(x) for x in v) / 127 or 1e-9
         scales.append(s)
         q.extend(max(-127, min(127, round(x / s))) for x in v)
-    safe = re.sub(r"[^a-zA-Z0-9]+", "_", mid)
     (DATA / f"emb_{safe}.i8").write_bytes(q.tobytes())
     meta = {"model_id": mid, "dim": dim, "n": len(vecs), "dtype": "int8", "scales": [round(s, 8) for s in scales],
-            "keys_sha": _keys_sha(keys)}
+            "keys_sha": _keys_sha(keys), "keys": keys}  # v43 เก็บประโยคไว้ด้วย รอบหน้าคำนวณเฉพาะประโยคที่เพิ่ม/แก้
     (DATA / f"emb_{safe}.json").write_text(json.dumps(meta), encoding="utf-8")
     print(f"เวกเตอร์ {mid}: {len(vecs)} x {dim} มิติ -> emb_{safe}.i8 ({(DATA / f'emb_{safe}.i8').stat().st_size / 1e6:.1f} MB)")
 
@@ -121,6 +139,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--embed", choices=["none", "ollama", "gemini"], default="none")
     ap.add_argument("--no-augmented", action="store_true")
+    ap.add_argument("--old-keys", help="ไฟล์ JSON รายการประโยคของเวกเตอร์รุ่นเก่า (ที่ยังไม่ได้เก็บประโยคไว้ในไฟล์)")
     a = ap.parse_args()
     load_env(str(ROOT / ".env"))
     t0 = time.time()
@@ -133,7 +152,8 @@ def main():
     print(f"index_v39.json: เอกสาร {len(docs)}, ประโยคฝั่งผู้ใช้ {len(keys)} (ขยายโดย Ollama {key_aug.count(1)}, คำสำคัญ {key_aug.count(2)}), "
           f"n-gram {len(idf)}, ขนาด {path.stat().st_size / 1e6:.2f} MB, ใช้เวลา {time.time() - t0:.1f} วินาที")
     if a.embed != "none":
-        build_embeddings(keys, a.embed)
+        old_keys = json.loads(Path(a.old_keys).read_text(encoding="utf-8")) if a.old_keys else None
+        build_embeddings(keys, a.embed, old_keys=old_keys)
 
 
 if __name__ == "__main__":

@@ -136,6 +136,8 @@ def rule(history, sentiment="normal", safety=None):
 from .test_roleplay import S  # noqa: E402
 convs = [[t for t, _ in steps] for _name, steps in S]
 os.environ["LLM_PROVIDER"] = "none"
+from . import counsel  # noqa: E402
+_counsel_on, counsel.ENABLED = counsel.ENABLED, False  # v43 คลังบทให้คำปรึกษาตั้งใจแทนร่างบางข้อความ: ข้อนี้ทดสอบสัญญาเดิมของ v38 จึงปิดไว้
 same = True
 for conv in convs:
     h = []
@@ -144,6 +146,7 @@ for conv in convs:
         a, b = run(list(h)), rule(list(h))
         same = same and a["reply_parts"] == b["parts"]
         h += [{"sender": "ai", "content": p} for p in b["parts"]]
+counsel.ENABLED = _counsel_on
 check(f"LLM_PROVIDER=none -> คำตอบเท่ากับระบบกฎ (v38) ทุกตัวอักษร ({sum(map(len, convs))} ข้อความ)", same)
 
 real = select_adapt.call_llm_json

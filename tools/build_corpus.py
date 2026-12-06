@@ -200,6 +200,17 @@ for fname, col in (("blind_topic.csv", "label"), ("blind_overlap.csv", "primary"
     for lab, xs in by.items():
         add(f"holdout:{fname}:{lab}", "holdout", lab, None, None, f"eval_data/{fname}", xs, use="eval_holdout")
 
+# 7) v43 คลังบทให้คำปรึกษา 10 หัวข้อของผู้พัฒนา (backend/counsel_data) 89 สถานการณ์ย่อย
+#    เอกสารละ 1 คำตอบ: เพิ่งเล่า (หลายแบบ) / เล่าลึก / ขอทางออก (มี options)
+from backend.counsel_data import ALL_ITEMS as _COUNSEL  # noqa: E402
+
+for it in _COUNSEL:
+    for stage, intent, st in (("open", "vent", STAGE_OPEN), ("deep", "clarify", STAGE_DEEP), ("solve", "advice", STAGE_SOLVE)):
+        users = list(it["user"]) if stage != "solve" else [u + " ควรทำยังไงดี" for u in it["user"]] + list(it["user"])
+        for i, parts in enumerate(it[stage]):
+            add(f"counsel:{it['id']}:{stage}:{i}", "counsel", it["topic"], intent, st, f"counsel_data g{it['group']} {it['id']}",
+                users, parts, options=it["options"] if stage == "solve" else (), safety=it["safety"], kw=it["kw"])
+
 
 def main():
     # ตัดเอกสารซ้ำ (คำตอบเหมือนกันทุกตัวอักษร + ฝั่งผู้ใช้เหมือนกัน)
